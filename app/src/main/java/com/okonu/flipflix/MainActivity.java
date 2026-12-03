@@ -126,8 +126,8 @@ public final class MainActivity extends Activity {
             item.kind = o.optString("media_type", fallbackKind);
             if (!item.kind.equals("movie") && !item.kind.equals("tv")) item.kind = fallbackKind;
             item.title = o.optString("title", o.optString("name", "Untitled"));
-            item.poster = o.optString("poster_path", "");
-            item.backdrop = o.optString("backdrop_path", "");
+            item.poster = PosterArtwork.path(o);
+            item.backdrop = o.isNull("backdrop_path") ? "" : o.optString("backdrop_path", "");
             item.overview = o.optString("overview", "");
             item.year = o.optString("year", "");
             if (item.year.isEmpty()) {
@@ -181,6 +181,7 @@ public final class MainActivity extends Activity {
     }
 
     private static final class FullCollection {
+        ServiceCatalog.Feed serviceFeed;
         final String pathPrefix;
         final String kind;
         final LinearLayout grid;
@@ -304,6 +305,7 @@ public final class MainActivity extends Activity {
         activeFilters = null;
         collectionStatus = null;
         lastFilterIndex = 0;
+        if (fullCollection != null && fullCollection.serviceFeed != null) fullCollection.serviceFeed.close();
         fullCollection = null;
         loadMoreButton = null;
         topAction = null;
@@ -354,8 +356,13 @@ public final class MainActivity extends Activity {
     }
 
     private void showBrowseMenu() {
-        String[] destinations = {"Home", "Movies", "TV Shows", "Trending", "Anime", "Live Sports", "Library", "History"};
-        String[] labels = {"Home", "Movies - browse & filter", "TV Shows - browse & filter", "Trending", "Anime", "Live Sports", "Library", "History", "App updates"};
+        List<String> routes = new ArrayList<>(java.util.Arrays.asList("Home", "Movies", "TV Shows", "Trending"));
+        for (ServiceCatalog.Service service : ServiceCatalog.SERVICES) routes.add(service.title());
+        routes.addAll(java.util.Arrays.asList("Live Sports", "Library", "History"));
+        String[] destinations = routes.toArray(new String[0]);
+        List<String> menu = new ArrayList<>(routes);
+        menu.set(1, "Movies - browse & filter"); menu.set(2, "TV Shows - browse & filter"); menu.add("App updates");
+        String[] labels = menu.toArray(new String[0]);
         View restore = getCurrentFocus();
         AlertDialog dialog = AppStyle.modal(this, "Browse")
             .setItems(labels, (d, index) -> {
@@ -368,7 +375,10 @@ public final class MainActivity extends Activity {
         dialog.show(); AppStyle.dialog(dialog, 440, -2);
         dialog.getListView().requestFocus();
         int selectedIndex = java.util.Arrays.asList(destinations).indexOf(section);
-        dialog.getListView().setSelection(Math.max(0, selectedIndex));
+        // Keep earlier destinations visible in the longer service menu. Placing
+        // the current item at the very top makes the first Up press only scroll.
+        int index = Math.max(0, selectedIndex);
+        dialog.getListView().setSelectionFromTop(index, dp(53 * Math.min(index, 2)));
     }
 
     private boolean enterRail() {
@@ -388,19 +398,15 @@ public final class MainActivity extends Activity {
         result.add(new DiscoveryRow("Trending", "Trending", "/api/tmdb/trending/all/day?page=", "movie", false));
         result.add(new DiscoveryRow("Movies", "Movies", moviePath(), "movie", false));
         result.add(new DiscoveryRow("TV Shows", "TV Shows", tvPath(), "tv", false));
-        result.add(new DiscoveryRow("Crime TV", "Crime TV", discoveryPath("Crime TV"), "tv", false));
-        result.add(new DiscoveryRow("Comedy TV", "Comedy TV", discoveryPath("Comedy TV"), "tv", false));
+        for (ServiceCatalog.Service service : ServiceCatalog.SERVICES) {
+            result.add(new DiscoveryRow(service.title(), service.title(), service.path("movie"), "movie", false));
+        }
         result.add(new DiscoveryRow("Spotlight", "Spotlight", "/api/tmdb/trending/movie/week?page=", "movie", true));
         result.add(new DiscoveryRow("New releases", "New releases", discoveryPath("New releases"), "movie", false));
-        result.add(new DiscoveryRow("Comedy movies", "Comedy movies", discoveryPath("Comedy movies"), "movie", false));
-        result.add(new DiscoveryRow("Anime", "Anime", "/api/tmdb/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&include_adult=false&page=", "tv", false));
         result.add(new DiscoveryRow("Live Sports", "Live Sports", null, "sport", false));
         return result;
     }
     private String discoveryPath(String name) {
-        if (name.equals("Crime TV")) return "/api/tmdb/discover/tv?with_genres=80&sort_by=popularity.desc&include_adult=false&page=";
-        if (name.equals("Comedy TV")) return "/api/tmdb/discover/tv?with_genres=35&sort_by=popularity.desc&include_adult=false&page=";
-        if (name.equals("Comedy movies")) return "/api/tmdb/discover/movie?with_genres=35&sort_by=popularity.desc&include_adult=false&page=";
         String today = catalogDay();
         return "/api/tmdb/discover/movie?sort_by=primary_release_date.desc&primary_release_date.lte=" + today + "&vote_count.gte=80&include_adult=false&page=";
     }
@@ -412,6 +418,7 @@ public final class MainActivity extends Activity {
     }
     private void prepareDiscoveryRows(long now) {
         if (!discoveryExpired(now)) return;
+        closeServiceRows();
         discoveryRows = buildDiscoveryRows();
         discoveryLoadedAt = now;
         discoveryDay = catalogDay();
@@ -451,7 +458,7 @@ public final class MainActivity extends Activity {
             card.title = item.title + (item.kind.equals("tv") ? " - S" + entry.season + " E" + entry.episode : "");
             card.category = "Watch history"; card.description = item.overview;
             card.metadata = (entry.finished ? "Finished" : "Continue at " + WatchHistory.time(entry.position)) + "  |  " + item.metadata();
-            card.thumbnail = "https://image.tmdb.org/t/p/w500" + (item.backdrop.isEmpty() ? item.poster : item.backdrop);
+            card.thumbnail = PosterArtwork.url(item.poster.isEmpty() ? item.backdrop : item.poster);
             card.heroImage = "https://image.tmdb.org/t/p/w1280" + (item.backdrop.isEmpty() ? item.poster : item.backdrop);
             card.progress = entry.duration > 0 ? (float) entry.position / entry.duration : -1;
             card.history = true; card.resumePosition = entry.resumePosition(); card.resumeSource = entry.source;
@@ -478,7 +485,7 @@ public final class MainActivity extends Activity {
         }
         if (row.path == null) { row.loading = false; row.complete = true; return; }
         int page = row.page;
-        api.object(row.path + page, (json, error) -> {
+        CatalogApi.Result result = (json, error) -> {
             if (isDestroyed() || discoveryRows == null || !discoveryRows.contains(row)) return;
             row.loading = false;
             JSONArray entries = json == null ? null : json.optJSONArray("results");
@@ -487,8 +494,8 @@ public final class MainActivity extends Activity {
                 Item source = Item.from(o, row.kind);
                 DiscoveryItem i = new DiscoveryItem(); i.key = source.kind + ":" + source.id; i.title = source.title; i.category = row.title;
                 i.description = source.overview; i.metadata = source.metadata();
-                i.thumbnail = source.backdrop.isEmpty() ? "https://image.tmdb.org/t/p/w500" + source.poster : "https://image.tmdb.org/t/p/w500" + source.backdrop;
-                if (row.featured && n > 0 && !source.poster.isEmpty()) i.thumbnail = "https://image.tmdb.org/t/p/w500" + source.poster;
+                i.thumbnail = PosterArtwork.url(source.poster.isEmpty() ? source.backdrop : source.poster);
+                if (row.serviceFeed != null) i.attribution = ServiceCatalog.CREDIT;
                 i.heroImage = "https://image.tmdb.org/t/p/w1280" + (source.backdrop.isEmpty() ? source.poster : source.backdrop);
                 try { o.put("media_type", source.kind); } catch (org.json.JSONException ignored) { }
                 i.catalog = o;
@@ -499,7 +506,9 @@ public final class MainActivity extends Activity {
             // Retry errors only when the user asks by revisiting the category, not in a background loop.
             if (error != null || entries == null) { row.complete = true; row.failed = true; }
             refreshDiscovery(row);
-        });
+        };
+        if (row.serviceFeed != null) row.serviceFeed.load(api, result);
+        else api.object(row.path + page, result);
     }
     private void refreshDiscovery(DiscoveryRow row) {
         if (discovery == null) return;
@@ -520,6 +529,9 @@ public final class MainActivity extends Activity {
         } else openTitle(Item.from(entry.catalog, entry.catalog.optString("media_type", "movie")));
     }
     private void releaseDiscovery() { if (discovery != null) { discovery.close(); discovery = null; } }
+    private void closeServiceRows() {
+        if (discoveryRows != null) for (DiscoveryRow row : discoveryRows) if (row.serviceFeed != null) row.serviceFeed.close();
+    }
 
     private String moviePath() { return "/api/tmdb/discover/movie?sort_by=vote_average.desc&include_adult=false&vote_count.gte=80&include_video=false&page="; }
     private String tvPath() { return "/api/tmdb/discover/tv?sort_by=vote_average.desc&include_adult=false&vote_count.gte=80&include_video=false&page="; }
@@ -604,7 +616,7 @@ public final class MainActivity extends Activity {
         LinearLayout line = null;
         List<View> focusRow = null;
         for (int i = 0; i < Math.min(entries.length(), 60); i++) {
-            if (i % 5 == 0) {
+            if (i % gridColumns() == 0) {
                 line = gridRow(); target.addView(line);
                 focusRow = new ArrayList<>(); focusRows.add(focusRow);
             }
@@ -618,23 +630,26 @@ public final class MainActivity extends Activity {
         if (!focusRows.isEmpty() && !focusRows.get(0).isEmpty()) focusRows.get(0).get(0).requestFocus();
     }
 
+    private int gridColumns() {
+        return Math.max(3, Math.min(8, (getResources().getDisplayMetrics().widthPixels - dp(120)) / dp(115)));
+    }
     private View card(Item item, boolean sports, Runnable onFocused) {
-        int width = (getResources().getDisplayMetrics().widthPixels - dp(170)) / 5;
-        if (section.equals("Home")) width = (getResources().getDisplayMetrics().widthPixels - dp(88) - dp(30)) / 4;
+        int width = (getResources().getDisplayMetrics().widthPixels - dp(120)) / gridColumns() - dp(10);
         FrameLayout box = new FrameLayout(this);
         box.setFocusableInTouchMode(true);
         box.setClickable(true);
         box.setClipChildren(false);
-        int pictureHeight = Math.round(width * 9f / 16f);
+        int pictureHeight = Math.round(width * 1.5f);
         FrameLayout picture = new FrameLayout(this);
         picture.setTag("catalog-artwork");
         picture.setBackground(shape(PANEL, Color.TRANSPARENT));
         picture.setClipToOutline(true);
         box.addView(picture, new FrameLayout.LayoutParams(-1, pictureHeight));
         ImageView image = new ImageView(this);
-        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setScaleType(sports || item.poster == null || item.poster.isEmpty() ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
         picture.addView(image, new FrameLayout.LayoutParams(-1, -1));
-        String artwork = !sports && item.backdrop != null && !item.backdrop.isEmpty() ? item.backdrop : item.poster;
+        String artwork = item.poster;
+        if (!sports && (artwork == null || artwork.isEmpty())) artwork = item.backdrop;
         api.image(image, artwork, sports);
         LinearLayout copy = column();
         copy.setTag("catalog-label"); copy.setPadding(dp(2), dp(7), dp(2), 0);
@@ -761,6 +776,11 @@ public final class MainActivity extends Activity {
     }
 
     private void showCollection(String name) {
+        ServiceCatalog.Service service = ServiceCatalog.find(name);
+        if (service != null) {
+            TextView caption = text("Movies & TV shows | " + ServiceCatalog.CREDIT, 12, MUTED, false);
+            content.addView(caption); gap(content, 10);
+        }
         if (name.equals("Movies") || name.equals("TV Shows")) {
             activeFilters = name.equals("Movies") ? movieFilters : tvFilters;
             addCatalogFilters();
@@ -777,15 +797,12 @@ public final class MainActivity extends Activity {
         else if (name.equals("Spotlight")) { path = "/api/tmdb/trending/movie/week?page="; kind = "movie"; }
         else if (name.equals("Movies")) { path = movieFilters.pathPrefix(); kind = "movie"; }
         else if (name.equals("TV Shows")) { path = tvFilters.pathPrefix(); kind = "tv"; }
-        else if (name.equals("Crime TV") || name.equals("Comedy TV") || name.equals("Comedy movies") || name.equals("New releases")) {
-            path = discoveryPath(name); kind = name.endsWith("TV") ? "tv" : "movie";
-        }
-        else if (name.equals("Anime")) {
-            path = "/api/tmdb/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&include_adult=false&page=";
-            kind = "tv";
-        } else if (name.equals("Live Sports")) { path = null; kind = "sport"; }
+        else if (name.equals("New releases")) { path = discoveryPath(name); kind = "movie"; }
+        else if (service != null) { path = service.path("movie"); kind = "movie"; }
+        else if (name.equals("Live Sports")) { path = null; kind = "sport"; }
         else { content.addView(text("Collection unavailable", 17, MUTED, false)); return; }
         FullCollection state = new FullCollection(path, kind, grid);
+        if (service != null) state.serviceFeed = new ServiceCatalog.Feed(service);
         fullCollection = state;
         if (path == null) {
             loadSportsCollection(state);
@@ -876,7 +893,7 @@ public final class MainActivity extends Activity {
         if (loadMoreButton != null) { loadMoreButton.setEnabled(false); loadMoreButton.setText("Loading..."); }
         int page = state.nextPage;
         int request = generation;
-        api.object(state.pathPrefix + page, (json, error) -> {
+        CatalogApi.Result result = (json, error) -> {
             if (request != generation || fullCollection != state) return;
             state.loading = false;
             if (error != null || json == null) {
@@ -914,11 +931,13 @@ public final class MainActivity extends Activity {
             } else if (fromButton && !state.tiles.isEmpty()) {
                 focusTile(state.tiles.get(state.tiles.size() - 1));
             }
-        });
+        };
+        if (state.serviceFeed != null) state.serviceFeed.load(api, result);
+        else api.object(state.pathPrefix + page, result);
     }
 
     private void appendCollectionItem(FullCollection state, Item item) {
-        if (state.tiles.size() % 5 == 0) {
+        if (state.tiles.size() % gridColumns() == 0) {
             LinearLayout line = gridRow();
             state.grid.setClipChildren(false);
             state.grid.addView(line);
@@ -1934,6 +1953,8 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        closeServiceRows();
+        if (fullCollection != null && fullCollection.serviceFeed != null) fullCollection.serviceFeed.close();
         clearPlaybackFeedback();
         foreground = false;
         if (startupIntro != null) startupIntro.close();

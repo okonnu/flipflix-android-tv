@@ -71,17 +71,19 @@ public final class DiscoveryCatalogTest {
                 Method build = MainActivity.class.getDeclaredMethod("buildDiscoveryRows");
                 build.setAccessible(true);
                 @SuppressWarnings("unchecked") List<DiscoveryRow> rows = (List<DiscoveryRow>) build.invoke(activity);
-                assertEquals(10, rows.size());
+                assertEquals(12, rows.size());
                 assertEquals("Trending", rows.get(0).title);
                 for (DiscoveryRow row : rows) {
                     assertNotEquals("Featured picks", row.title);
                     assertNotEquals("Most popular", row.title);
+                    assertFalse(java.util.Arrays.asList("Crime TV", "Comedy TV", "Comedy movies", "Anime").contains(row.title));
                     assertTrue(row.title + " must start empty and obtain its titles from the catalog, not bundled demos", row.items.isEmpty());
                     assertTrue(row.kind.equals("sport") || row.path.startsWith("/api/tmdb/"));
                     if (row.title.equals("Movies") || row.title.equals("TV Shows")) {
                         assertEquals("vote_average.desc", Uri.parse(row.path + "1").getQueryParameter("sort_by"));
                     }
                 }
+                assertEquals(6, rows.stream().filter(row -> row.serviceFeed != null).count());
             } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
             finally {
                 try { Field api = MainActivity.class.getDeclaredField("api"); api.setAccessible(true); ((CatalogApi) api.get(activity)).close(); }
@@ -206,6 +208,85 @@ public final class DiscoveryCatalogTest {
             assertNotSame("Even a recent cache must refresh dated rows on a new day", before, rows(a));
             assertTrue(rows(a).get(0).loading);
         });
+    }
+
+    @Test public void serviceCollectionsKeepScopeAcrossPaginationAndDiscardOldReplies() throws Exception {
+        MainActivity a = rule.launchActivity(null);
+        JSONObject moviePage = page(501);
+        moviePage.getJSONArray("results").getJSONObject(0).put("popularity", 10).put("poster_path", "/portrait.jpg");
+        JSONObject tvPage = page(502);
+        tvPage.getJSONArray("results").getJSONObject(0).remove("title");
+        tvPage.getJSONArray("results").getJSONObject(0).put("name", "Service series").put("popularity", 9).put("poster_path", "/series.jpg");
+        main(() -> {
+            FakeApi api = attach(a);
+            invoke(a, "openSection", "Popular on Netflix");
+            Request stale = api.last();
+            invoke(a, "openSection", "Popular on HBO Max");
+            Request movies = api.last();
+            stale.callback.done(moviePage, null);
+            assertSame("Abandoned service must not fetch TV or update the new screen", movies, api.last());
+            assertTrue(movies.path.contains("with_watch_providers=1899"));
+            movies.callback.done(moviePage, null);
+            assertTrue(api.last().path.startsWith("/api/tmdb/discover/tv?"));
+            assertTrue(api.last().path.contains("watch_region=US"));
+            api.last().callback.done(tvPage, null);
+            Object collection = field(a, "fullCollection");
+            assertEquals(2, ((List<?>) field(collection, "tiles")).size());
+            assertTrue((boolean) field(collection, "complete"));
+            assertEquals("Popular on HBO Max", field(a, "section"));
+            ((android.view.View) ((List<?>) field(collection, "tiles")).get(1)).performClick();
+            assertEquals("tv", field(field(a, "selected"), "kind"));
+            String[] sources = (String[]) invoke(a, "sourceNames", field(a, "selected"));
+            assertEquals(6, sources.length);
+            assertTrue(java.util.Arrays.stream(sources).anyMatch(source -> source.startsWith("Bolt")));
+            assertTrue(java.util.Arrays.stream(sources).anyMatch(source -> source.startsWith("Rift")));
+            assertTrue(java.util.Arrays.stream(sources).anyMatch(source -> source.startsWith("Fast")));
+            a.onBackPressed();
+            assertEquals("Popular on HBO Max", field(a, "section"));
+            assertTrue(api.last().path.contains("with_watch_providers=1899"));
+        });
+    }
+
+    @Test public void liveServiceRowsUsePostersAndRemoteHeadingRetainsTheCatalog() throws Exception {
+        org.junit.Assume.assumeTrue("true".equals(InstrumentationRegistry.getArguments().getString("liveServices")));
+        MainActivity a = rule.launchActivity(null);
+        await(() -> rows(a) != null && rows(a).stream().filter(row -> row.serviceFeed != null).allMatch(row -> !row.loading));
+        main(() -> {
+            for (DiscoveryRow row : rows(a)) if (row.serviceFeed != null) {
+                assertFalse(row.title + " should load", row.failed);
+                assertFalse(row.title + " has titles", row.items.isEmpty());
+                double previous = Double.MAX_VALUE;
+                for (DiscoveryItem item : row.items) {
+                    assertNotNull(item.catalog);
+                    assertTrue(item.key.startsWith("movie:") || item.key.startsWith("tv:"));
+                    assertTrue(row.title + ": " + item.title + " score " + item.catalog.optDouble("popularity", 0) + " after " + previous,
+                        item.catalog.optDouble("popularity", 0) <= previous);
+                    previous = item.catalog.optDouble("popularity", 0);
+                    assertEquals(ServiceCatalog.CREDIT, item.attribution);
+                }
+            }
+            DiscoveryView view = (DiscoveryView) field(a, "discovery");
+            int netflix = rows(a).indexOf(row(a, "Popular on Netflix"));
+            view.rowViews.get(netflix).cards.get(0).requestFocus();
+        });
+        android.os.SystemClock.sleep(1500);
+        capture("darkflix-service-home.png");
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false);
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MENU);
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
+        await(() -> field(a, "fullCollection") != null && !(boolean) field(field(a, "fullCollection"), "loading"));
+        main(() -> {
+            assertEquals("Popular on Netflix", field(a, "section"));
+            assertTrue(((String) field(field(a, "fullCollection"), "pathPrefix")).contains("with_watch_providers=8"));
+            assertEquals(20, ((List<?>) field(field(a, "fullCollection"), "tiles")).size());
+        });
+        android.os.SystemClock.sleep(1500);
+        main(() -> {
+            List<?> tiles = (List<?>) field(field(a, "fullCollection"), "tiles");
+            android.view.View picture = ((android.view.View) tiles.get(0)).findViewWithTag("catalog-artwork");
+            assertEquals(2f / 3f, (float) picture.getWidth() / picture.getHeight(), .02f);
+        });
+        capture("darkflix-service-collection.png");
     }
 
     @Test public void liveTrendingLeadsHomeAndRemoteHeadingOpensSameCollection() throws Exception {

@@ -282,8 +282,8 @@ public final class CatalogFiltersTest {
         main(() -> {
             assertSame(tiles().get(0), activity().getCurrentFocus());
             View tile = tiles().get(0), picture = tile.findViewWithTag("catalog-artwork"), label = tile.findViewWithTag("catalog-label");
-            assertTrue("Labels sit beneath 16:9 artwork", label.getTop() >= picture.getBottom());
-            assertEquals(16f / 9f, (float) picture.getWidth() / picture.getHeight(), .02f);
+            assertTrue("Labels sit beneath portrait artwork", label.getTop() >= picture.getBottom());
+            assertEquals(2f / 3f, (float) picture.getWidth() / picture.getHeight(), .02f);
             assertTrue("No label clipping", label.getBottom() <= tile.getHeight());
             assertFalse(((android.view.ViewGroup) tile.getParent()).getClipChildren());
             assertNotNull(((android.widget.FrameLayout) picture).getForeground());

@@ -109,6 +109,16 @@ public final class DiscoveryTest {
         main(() -> assertTrue(card(1, 1).hasFocus()));
         key(KeyEvent.KEYCODE_DPAD_CENTER); assertSame(rows.get(1).items.get(1), opened);
     }
+    @Test public void everyRowUsesUniformPortraitsIncludingFirstSpotlightCard() {
+        main(() -> {
+            for (int r = 0; r < rows.size(); r++) for (int c = 0; c < rows.get(r).items.size(); c++) {
+                View picture = card(r, c).picture;
+                assertEquals(2f / 3f, (float) picture.getWidth() / picture.getHeight(), .02f);
+                assertTrue(card(r, c).label.getTop() >= picture.getBottom());
+                assertTrue(card(r, c).label.getBottom() <= card(r, c).getHeight());
+            }
+        });
+    }
     @Test public void railBoundaryAndClickableHeadingsReturnPredictably() {
         key(KeyEvent.KEYCODE_DPAD_LEFT);
         main(() -> assertEquals("Browse", rule.getActivity().getCurrentFocus().getContentDescription()));

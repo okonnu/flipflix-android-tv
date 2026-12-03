@@ -162,7 +162,9 @@ final class DiscoveryView extends FrameLayout {
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         super.onSizeChanged(w, h, oldW, oldH); width = w; height = h;
         railWidth = dp(w < dp(700) ? 52 : 62); gap = dp(13); heroHeight = Math.round(h * .55f);
-        tileWidth = Math.max(dp(110), Math.round((w - railWidth - dp(46)) / (w < dp(700) ? 2.45f : 4.45f)));
+        // Fit a complete portrait, label and outline in the lower browsing area.
+        int posterHeight = Math.max(dp(70), Math.min(dp(155), h - heroHeight - dp(86)));
+        tileWidth = Math.round(posterHeight * 2f / 3f);
         LayoutParams artP = new LayoutParams(Math.round(w * .83f), Math.round(h * .85f), Gravity.TOP | Gravity.RIGHT);
         artwork.setLayoutParams(artP);
         LayoutParams heroP = new LayoutParams(Math.round((w - railWidth) * .49f), -2); heroP.leftMargin = railWidth + dp(25); heroP.topMargin = Math.max(dp(24), Math.round(h * .075f)); hero.setLayoutParams(heroP);
@@ -337,17 +339,16 @@ final class DiscoveryView extends FrameLayout {
         }
         void resize() {
             int standard = tileWidth == 0 ? dp(180) : tileWidth;
-            boolean featured = rows.get(index).featured;
-            int featuredH = Math.min(dp(155), Math.round((height == 0 ? dp(540) : height) * .29f));
             for (int i = 0; i < cards.size(); i++) {
-                int w = featured ? (i == 0 ? featuredH * 16 / 9 : featuredH * 2 / 3) : standard;
-                int h = featured ? featuredH : w * 9 / 16;
-                cards.get(i).resize(w, h);
+                cards.get(i).resize(standard, Math.round(standard * 1.5f));
             }
             // Leave enough trailing room for the last selected tile to settle at the left anchor.
             strip.setPadding(dp(8), dp(6), Math.max(dp(8), width - railWidth - standard - dp(38)), dp(6));
         }
-        void loadVisible(int from) { for (int i = Math.max(0, from - 1); i < Math.min(cards.size(), from + 6); i++) cards.get(i).load(); }
+        void loadVisible(int from) {
+            int visible = Math.max(6, (width - railWidth) / Math.max(1, tileWidth + gap) + 2);
+            for (int i = Math.max(0, from - 1); i < Math.min(cards.size(), from + visible); i++) cards.get(i).load();
+        }
     }
     final class Card extends FrameLayout {
         final int row, index;
@@ -361,6 +362,7 @@ final class DiscoveryView extends FrameLayout {
             setFocusableInTouchMode(true); setClickable(true); setClipChildren(false); setContentDescription(item.title + ". " + item.metadata);
             picture = new FrameLayout(activity); picture.setBackground(shape(0xff151c29, Color.TRANSPARENT)); picture.setClipToOutline(true); addView(picture);
             thumbnail = image(); picture.addView(thumbnail, new LayoutParams(-1, -1));
+            thumbnail.setScaleType(PosterArtwork.contain(item) ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
             if (item.live) {
                 TextView badge = text("ON NOW", 8, Color.WHITE, true); badge.setPadding(dp(5), dp(3), dp(5), dp(3)); badge.setBackground(shape(0xc0000000, Color.TRANSPARENT));
                 LayoutParams p = new LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT); p.topMargin = dp(7); p.rightMargin = dp(7); picture.addView(badge, p);
@@ -384,6 +386,6 @@ final class DiscoveryView extends FrameLayout {
             picture.setLayoutParams(new LayoutParams(-1, h));
             LayoutParams l = new LayoutParams(-1, dp(22)); l.topMargin = h + dp(5); label.setLayoutParams(l);
         }
-        void load() { if (!loaded) { loaded = true; api.imageUrl(thumbnail, item.thumbnail, null); } }
+        void load() { if (!loaded) { loaded = true; api.imageUrl(thumbnail, PosterArtwork.card(item), null); } }
     }
 }
