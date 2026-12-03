@@ -37,6 +37,10 @@ public final class DiscoveryCatalogTest {
         } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
     }
     @SuppressWarnings("unchecked") private List<DiscoveryRow> rows(MainActivity a) { return (List<DiscoveryRow>) field(a, "discoveryRows"); }
+    private DiscoveryRow row(MainActivity a, String title) {
+        for (DiscoveryRow row : rows(a)) if (row.title.equals(title)) return row;
+        throw new AssertionError("Missing Home row: " + title);
+    }
     private static final class Request {
         final String path; final CatalogApi.Result callback;
         Request(String path, CatalogApi.Result callback) { this.path = path; this.callback = callback; }
@@ -67,10 +71,16 @@ public final class DiscoveryCatalogTest {
                 Method build = MainActivity.class.getDeclaredMethod("buildDiscoveryRows");
                 build.setAccessible(true);
                 @SuppressWarnings("unchecked") List<DiscoveryRow> rows = (List<DiscoveryRow>) build.invoke(activity);
-                assertFalse(rows.isEmpty());
+                assertEquals(10, rows.size());
+                assertEquals("Trending", rows.get(0).title);
                 for (DiscoveryRow row : rows) {
+                    assertNotEquals("Featured picks", row.title);
+                    assertNotEquals("Most popular", row.title);
                     assertTrue(row.title + " must start empty and obtain its titles from the catalog, not bundled demos", row.items.isEmpty());
                     assertTrue(row.kind.equals("sport") || row.path.startsWith("/api/tmdb/"));
+                    if (row.title.equals("Movies") || row.title.equals("TV Shows")) {
+                        assertEquals("vote_average.desc", Uri.parse(row.path + "1").getQueryParameter("sort_by"));
+                    }
                 }
             } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
             finally {
@@ -84,20 +94,20 @@ public final class DiscoveryCatalogTest {
         MainActivity a = rule.launchActivity(null);
         main(() -> {
             FakeApi api = attach(a);
-            DiscoveryRow featured = rows(a).get(0);
-            assertTrue(featured.items.isEmpty());
+            DiscoveryRow trending = rows(a).get(0);
+            assertTrue(trending.items.isEmpty());
             Request first = api.requests.get(0);
-            assertEquals(featured.path + "1", first.path);
-            assertEquals("/api/tmdb/discover/movie", Uri.parse(first.path).getPath());
+            assertEquals(trending.path + "1", first.path);
+            assertEquals("/api/tmdb/trending/all/day", Uri.parse(first.path).getPath());
             first.callback.done(page(101), null);
-            assertEquals(1, featured.items.size()); assertEquals("movie:101", featured.items.get(0).key);
-            assertNotNull(featured.items.get(0).catalog);
-            assertTrue(featured.items.get(0).previewUrl.isEmpty());
-            DiscoveryRow trending = rows(a).get(1);
+            assertEquals(1, trending.items.size()); assertEquals("movie:101", trending.items.get(0).key);
+            assertNotNull(trending.items.get(0).catalog);
+            assertTrue(trending.items.get(0).previewUrl.isEmpty());
+            DiscoveryRow movies = row(a, "Movies");
             api.requests.get(1).callback.done(null, new java.io.IOException("offline"));
-            assertTrue(trending.items.isEmpty()); assertTrue(trending.failed);
+            assertTrue(movies.items.isEmpty()); assertTrue(movies.failed);
             // The row and its heading must use the same weekly movie collection.
-            DiscoveryRow spotlight = rows(a).get(6);
+            DiscoveryRow spotlight = row(a, "Spotlight");
             assertEquals("Spotlight", spotlight.section);
             invoke(a, "openSection", spotlight.section);
             assertEquals(spotlight.path + "1", api.last().path);
@@ -155,7 +165,7 @@ public final class DiscoveryCatalogTest {
         MainActivity a = rule.launchActivity(null);
         main(() -> {
             attach(a);
-            DiscoveryRow row = rows(a).get(7);
+            DiscoveryRow row = row(a, "New releases");
             assertEquals("New releases", row.title); assertEquals(row.title, row.section);
             Uri query = Uri.parse(row.path + "1");
             assertEquals("primary_release_date.desc", query.getQueryParameter("sort_by"));
@@ -163,23 +173,16 @@ public final class DiscoveryCatalogTest {
         });
     }
 
-    @Test public void featuredPicksAndItsCollectionShareCurrentYearRatingFiltersAndPagination() throws Exception {
+    @Test public void trendingLeadsHomeAndItsCollectionSharesPagination() throws Exception {
         MainActivity a = rule.launchActivity(null);
         JSONObject firstPage = page(101).put("total_pages", 2);
         main(() -> {
             FakeApi api = attach(a);
             DiscoveryRow row = rows(a).get(0);
-            assertEquals("Featured picks", row.section); assertEquals("movie", row.kind);
-            String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+            assertEquals("Trending", row.section); assertEquals("movie", row.kind);
             Uri path = Uri.parse(row.path + "1");
-            assertEquals("/api/tmdb/discover/movie", path.getPath());
-            assertEquals(today.substring(0, 4) + "-01-01", path.getQueryParameter("primary_release_date.gte"));
-            assertEquals(today, path.getQueryParameter("primary_release_date.lte"));
-            assertEquals("7", path.getQueryParameter("vote_average.gte"));
-            assertEquals("100", path.getQueryParameter("vote_count.gte"));
-            assertEquals("vote_average.desc", path.getQueryParameter("sort_by"));
-            assertEquals("false", path.getQueryParameter("include_adult"));
-            assertEquals("false", path.getQueryParameter("include_video"));
+            assertEquals("/api/tmdb/trending/all/day", path.getPath());
+            assertEquals(0, ((DiscoveryView.Position) field(a, "discoveryPosition")).row);
             api.requests.get(0).callback.done(firstPage, null);
             invoke(a, "loadDiscoveryRow", row);
             assertEquals(row.path + "2", api.last().path);
@@ -193,64 +196,53 @@ public final class DiscoveryCatalogTest {
         });
     }
 
-    @Test public void featuredYearRollsForwardAndHomeRefreshesOnCalendarChange() {
-        Uri previous = Uri.parse(MainActivity.featuredMoviesPath("2026-12-31") + "1");
-        Uri next = Uri.parse(MainActivity.featuredMoviesPath("2027-01-01") + "1");
-        assertEquals("2026-01-01", previous.getQueryParameter("primary_release_date.gte"));
-        assertEquals("2027-01-01", next.getQueryParameter("primary_release_date.gte"));
-        assertEquals("2027-01-01", next.getQueryParameter("primary_release_date.lte"));
+    @Test public void homeRefreshesDatedRowsOnCalendarChange() {
         MainActivity a = rule.launchActivity(null);
         main(() -> {
             attach(a);
             List<DiscoveryRow> before = rows(a);
             set(a, "discoveryDay", "2000-12-31");
             invoke(a, "openSection", "Home");
-            assertNotSame("Even a recent cache must not carry last year's titles into a new year", before, rows(a));
+            assertNotSame("Even a recent cache must refresh dated rows on a new day", before, rows(a));
             assertTrue(rows(a).get(0).loading);
         });
     }
 
-    @Test public void liveFeaturedPicksMeetRulesAndRemoteHeadingOpensSameCollection() throws Exception {
-        org.junit.Assume.assumeTrue("true".equals(InstrumentationRegistry.getArguments().getString("liveFeatured")));
+    @Test public void liveTrendingLeadsHomeAndRemoteHeadingOpensSameCollection() throws Exception {
+        org.junit.Assume.assumeTrue("true".equals(InstrumentationRegistry.getArguments().getString("liveTrending")));
         MainActivity a = rule.launchActivity(null);
         await(() -> rows(a) != null && !rows(a).get(0).loading);
         String[] path = {""};
         main(() -> {
             DiscoveryRow row = rows(a).get(0);
-            assertFalse("Live Featured picks must load", row.failed);
-            assertFalse("Live catalog must return qualifying movies", row.items.isEmpty());
+            assertEquals("Trending", row.title);
+            assertFalse("Live Trending must load", row.failed);
+            assertFalse("Live catalog must return titles", row.items.isEmpty());
             path[0] = row.path;
-            Uri query = Uri.parse(row.path + "1");
-            String lower = query.getQueryParameter("primary_release_date.gte");
-            String upper = query.getQueryParameter("primary_release_date.lte");
             for (DiscoveryItem item : row.items) {
-                JSONObject film = item.catalog;
-                assertEquals("movie", film.optString("media_type"));
-                String release = film.optString("release_date");
-                assertTrue(item.title + " release date", release.compareTo(lower) >= 0 && release.compareTo(upper) <= 0);
-                assertTrue(item.title + " rating", film.optDouble("vote_average") >= 7);
-                assertTrue(item.title + " vote count", film.optInt("vote_count") >= 100);
+                assertNotNull(item.catalog);
+                assertTrue(item.key.startsWith("movie:") || item.key.startsWith("tv:"));
             }
-            android.util.Log.i("DarkflixFeaturedTest", "qualifyingMovies=" + row.items.size() + " date=" + upper);
+            android.util.Log.i("DarkflixTrendingTest", "titles=" + row.items.size());
         });
         android.os.SystemClock.sleep(1500);
-        capture("darkflix-featured-home.png");
+        capture("darkflix-trending-home.png");
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false);
         main(() -> {
             java.util.ArrayList<android.view.View> matches = new java.util.ArrayList<>();
-            a.getWindow().getDecorView().findViewsWithText(matches, "Featured picks, browse all", android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            a.getWindow().getDecorView().findViewsWithText(matches, "Trending, browse all", android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
             assertEquals(1, matches.size()); assertTrue(matches.get(0).requestFocus());
         });
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
         await(() -> field(a, "fullCollection") != null && !(boolean) field(field(a, "fullCollection"), "loading"));
         main(() -> {
-            assertEquals("Featured picks", field(a, "section"));
+            assertEquals("Trending", field(a, "section"));
             Object collection = field(a, "fullCollection");
             assertEquals(path[0], field(collection, "pathPrefix"));
             assertFalse(((List<?>) field(collection, "tiles")).isEmpty());
         });
         android.os.SystemClock.sleep(1500);
-        capture("darkflix-featured-collection.png");
+        capture("darkflix-trending-collection.png");
     }
 
     private void await(java.util.function.BooleanSupplier check) {

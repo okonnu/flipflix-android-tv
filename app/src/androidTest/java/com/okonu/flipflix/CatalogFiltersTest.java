@@ -130,7 +130,7 @@ public final class CatalogFiltersTest {
             filters.reset();
             assertFalse(filters.pathPrefix().contains("with_genres="));
             assertFalse(filters.pathPrefix().contains("vote_average.gte="));
-            assertTrue(filters.pathPrefix().contains("sort_by=popularity.desc"));
+            assertTrue(filters.pathPrefix().contains("sort_by=vote_average.desc"));
         }
         assertFalse(new CatalogFilters("tv").select(CatalogFilters.GENRE, "28"));
         assertTrue(new CatalogFilters("tv").select(CatalogFilters.GENRE, "10759"));
@@ -150,6 +150,30 @@ public final class CatalogFiltersTest {
         tv = new CatalogFilters("tv"); tv.restore(preferences); assertEquals("8", tv.value(CatalogFilters.RATING));
         preferences.edit().putString("movie.0", "not-a-genre").commit();
         movies = new CatalogFilters("movie"); movies.restore(preferences); assertEquals("", movies.value(CatalogFilters.GENRE));
+    }
+
+    @Test public void removedPopularSortFallsBackWithoutDiscardingOtherFilters() {
+        SharedPreferences preferences = activity().getSharedPreferences("filter_test", 0);
+        for (String kind : new String[]{"movie", "tv"}) {
+            assertTrue(preferences.edit().clear().putString(kind + ".4", "popular")
+                .putString(kind + ".0", "18").putString(kind + ".2", "7").commit());
+            CatalogFilters filters = new CatalogFilters(kind);
+            filters.restore(preferences);
+            assertEquals("rated", filters.value(CatalogFilters.SORT));
+            assertEquals("Highest rated", filters.label(CatalogFilters.SORT));
+            assertEquals("18", filters.value(CatalogFilters.GENRE));
+            assertEquals("7", filters.value(CatalogFilters.RATING));
+            assertEquals(3, filters.options(CatalogFilters.SORT).size());
+            assertFalse(filters.select(CatalogFilters.SORT, "popular"));
+            filters.save(preferences);
+            assertEquals("rated", preferences.getString(kind + ".4", ""));
+            for (String sort : new String[]{"rated", "newest", "oldest"}) {
+                preferences.edit().putString(kind + ".4", sort).commit();
+                CatalogFilters restored = new CatalogFilters(kind);
+                restored.restore(preferences);
+                assertEquals(sort, restored.value(CatalogFilters.SORT));
+            }
+        }
     }
 
     @Test public void remoteCanSelectEveryFilterAndReturnFromTheGrid() {
@@ -178,14 +202,14 @@ public final class CatalogFiltersTest {
         main(() -> assertSame(tiles().get(4), activity().getCurrentFocus()));
         key(KeyEvent.KEYCODE_DPAD_UP);
         main(() -> assertSame(buttons().get(4), activity().getCurrentFocus()));
-        key(KeyEvent.KEYCODE_DPAD_CENTER); awaitDialogFocus("Highest rated");
-        key(KeyEvent.KEYCODE_DPAD_DOWN); awaitDialogFocus("Newest first");
+        key(KeyEvent.KEYCODE_DPAD_CENTER); awaitDialogFocus("Newest first");
+        key(KeyEvent.KEYCODE_DPAD_DOWN); awaitDialogFocus("Oldest first");
         key(KeyEvent.KEYCODE_BACK); awaitActivityWindow();
-        main(() -> assertEquals("rated", filters().value(CatalogFilters.SORT)));
+        main(() -> assertEquals("newest", filters().value(CatalogFilters.SORT)));
         key(KeyEvent.KEYCODE_DPAD_RIGHT); key(KeyEvent.KEYCODE_DPAD_CENTER);
         main(() -> {
             assertEquals("", filters().value(CatalogFilters.GENRE));
-            assertEquals("popular", filters().value(CatalogFilters.SORT));
+            assertEquals("rated", filters().value(CatalogFilters.SORT));
             assertTrue(fake.last().path.endsWith("page=1"));
         });
     }

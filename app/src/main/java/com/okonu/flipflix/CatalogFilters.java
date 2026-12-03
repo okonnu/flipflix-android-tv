@@ -13,7 +13,7 @@ final class CatalogFilters {
     static final int GENRE = 0, YEAR = 1, RATING = 2, COUNTRY = 3, SORT = 4;
     static final String[] TITLES = {"Genre", "Year", "Minimum rating", "Country", "Sort by"};
     private final String kind;
-    private final String[] values = {"", "", "", "", "popular"};
+    private final String[] values = {"", "", "", "", "rated"};
     private final List<List<Option>> choices = new ArrayList<>();
 
     static final class Option {
@@ -50,7 +50,6 @@ final class CatalogFilters {
         countries.add(0, new Option("", "All countries"));
         choices.add(countries);
         List<Option> sorting = new ArrayList<>();
-        sorting.add(new Option("popular", "Most popular"));
         sorting.add(new Option("rated", "Highest rated"));
         sorting.add(new Option("newest", "Newest first"));
         sorting.add(new Option("oldest", "Oldest first"));
@@ -73,7 +72,7 @@ final class CatalogFilters {
         }
         return false;
     }
-    void reset() { for (int i = 0; i < values.length; i++) values[i] = i == SORT ? "popular" : ""; }
+    void reset() { for (int i = 0; i < values.length; i++) values[i] = i == SORT ? "rated" : ""; }
     void restore(SharedPreferences preferences) {
         for (int i = 0; i < values.length; i++) select(i, preferences.getString(kind + "." + i, values[i]));
     }
@@ -84,9 +83,8 @@ final class CatalogFilters {
     }
     String pathPrefix() {
         boolean movie = kind.equals("movie");
-        String sort = "popularity.desc";
-        if (values[SORT].equals("rated")) sort = "vote_average.desc";
-        else if (values[SORT].equals("newest") || values[SORT].equals("oldest")) {
+        String sort = "vote_average.desc";
+        if (values[SORT].equals("newest") || values[SORT].equals("oldest")) {
             sort = (movie ? "primary_release_date" : "first_air_date") + (values[SORT].equals("newest") ? ".desc" : ".asc");
         }
         StringBuilder path = new StringBuilder("/api/tmdb/discover/").append(kind)
