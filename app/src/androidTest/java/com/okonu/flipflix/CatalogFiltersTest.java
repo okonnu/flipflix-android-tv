@@ -308,16 +308,21 @@ public final class CatalogFiltersTest {
     }
 
     @Test @androidx.test.filters.SdkSuppress(minSdkVersion = 24)
-    public void sourceButtonsShareIdleStyleAndOnlyRemoteFocusHighlightsOne() {
+    public void singlePlayButtonKeepsStyleAndStartsRiftWebForMoviesAndShows() {
         for (String section : new String[]{"Movies", "TV Shows"}) {
-            Button[] sources = new Button[3];
+            Button[] play = new Button[1];
             Button[] back = new Button[1];
             main(() -> {
                 invoke("openSection", section); reply(1); tiles().get(0).performClick();
                 TextView meta = ((View) field(activity(), "root")).findViewWithTag("title-metadata");
                 android.view.ViewGroup details = (android.view.ViewGroup) meta.getParent();
-                android.view.ViewGroup row = (android.view.ViewGroup) details.getChildAt(details.getChildCount() - 1);
-                for (int i = 0; i < 3; i++) sources[i] = (Button) row.getChildAt(i);
+                play[0] = details.findViewWithTag("title-play");
+                assertNotNull(play[0]); assertEquals("Play", play[0].getText().toString());
+                assertNotNull(play[0].getCompoundDrawables()[0]);
+                int actions = 0;
+                for (int i = 0; i < details.getChildCount(); i++) if (details.getChildAt(i) instanceof Button) actions++;
+                assertEquals("Only one title action, not provider rows", 1, actions);
+                assertSame(play[0], details.getChildAt(details.getChildCount() - 1));
                 android.view.ViewGroup content = (android.view.ViewGroup) field(activity(), "content");
                 for (int i = 0; i < content.getChildCount(); i++) {
                     View child = content.getChildAt(i);
@@ -325,23 +330,51 @@ public final class CatalogFiltersTest {
                 }
                 assertNotNull(back[0]);
                 back[0].requestFocus();
-                for (Button source : sources) assertSourceStyle(source, false);
-                sources[0].requestFocus();
-                assertSourceStyle(sources[0], true);
+                assertSourceStyle(play[0], false);
+                play[0].requestFocus();
+                assertSourceStyle(play[0], true);
             });
-            for (int selected = 1; selected < 3; selected++) {
-                key(KeyEvent.KEYCODE_DPAD_RIGHT);
-                final int focused = selected;
-                main(() -> {
-                    assertSame(sources[focused], activity().getCurrentFocus());
-                    for (int i = 0; i < 3; i++) assertSourceStyle(sources[i], i == focused);
-                });
-            }
+            instrumentation().waitForIdleSync();
+            capturePlay(section);
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
             main(() -> {
-                back[0].requestFocus();
-                for (Button source : sources) assertSourceStyle(source, false);
+                assertEquals(PlaybackChoice.DEFAULT, field(activity(), "currentSourceIndex"));
+                assertEquals(true, field(activity(), "providerInput"));
+                assertEquals(false, field(activity(), "nativeOnlySource"));
+                assertNull(field(activity(), "playerSourceDialog")); assertNull(field(activity(), "streamDiscovery"));
+                ((android.webkit.WebView) field(activity(), "player")).stopLoading();
+                invoke("closePlayer");
             });
         }
+    }
+
+    private void capturePlay(String section) {
+        if (!"true".equals(InstrumentationRegistry.getArguments().getString("captureUi"))) return;
+        SystemClock.sleep(400);
+        android.graphics.Bitmap shot = instrumentation().getUiAutomation().takeScreenshot();
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(
+                activity().getExternalFilesDir("test-screenshots"), "darkflix-play-" + section.replace(" ", "-") + ".png"))) {
+            shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+        } catch (Exception e) { throw new AssertionError(e); }
+        finally { shot.recycle(); }
+    }
+
+    @Test public void episodeSelectionStartsRiftWebWithoutSourcePrompt() throws Exception {
+        JSONObject detail = new JSONObject().put("seasons", new JSONArray().put(new JSONObject().put("season_number", 1)));
+        JSONObject episodePage = new JSONObject().put("episodes", new JSONArray().put(new JSONObject()
+            .put("episode_number", 3).put("name", "A new beginning")));
+        main(() -> {
+            invoke("openSection", "TV Shows"); reply(1); tiles().get(0).performClick();
+            fake.last().callback.done(detail, null);
+            fake.last().callback.done(episodePage, null);
+            android.view.ViewGroup content = (android.view.ViewGroup) field(activity(), "content");
+            android.view.ViewGroup episodes = (android.view.ViewGroup) content.getChildAt(content.getChildCount() - 1);
+            episodes.getChildAt(0).performClick();
+            assertEquals(PlaybackChoice.DEFAULT, field(activity(), "currentSourceIndex"));
+            assertEquals(1, field(activity(), "season")); assertEquals(3, field(activity(), "episode"));
+            assertEquals(true, field(activity(), "providerInput")); assertNull(field(activity(), "playerSourceDialog"));
+            ((android.webkit.WebView) field(activity(), "player")).stopLoading(); invoke("closePlayer");
+        });
     }
 
     @androidx.annotation.RequiresApi(24)

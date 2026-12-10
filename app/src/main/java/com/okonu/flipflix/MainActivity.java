@@ -265,7 +265,7 @@ public final class MainActivity extends Activity {
         b.setFocusableInTouchMode(true);
         AppStyle.button(b, primary, false);
         String glyph = null;
-        if (label.equals("Bolt") || label.equals("Rift") || label.equals("Fast") || label.equals("Stream 1")) glyph = "play";
+        if (label.equals("Play") || label.equals("Bolt") || label.equals("Rift") || label.equals("Fast") || label.equals("Stream 1")) glyph = "play";
         else if (label.equals("Search")) glyph = "search";
         else if (label.equals("Home")) glyph = "home";
         else if (label.startsWith("Back")) glyph = "back";
@@ -517,7 +517,7 @@ public final class MainActivity extends Activity {
     private void openDiscoveryItem(DiscoveryItem entry) {
         if (entry.history && entry.catalog != null) {
             Item item = Item.from(entry.catalog, entry.catalog.optString("media_type", "movie"));
-            showPlayer(item, entry.resumeSeason, entry.resumeEpisode, entry.resumeSource);
+            startDefaultPlayback(item, entry.resumeSeason, entry.resumeEpisode);
             return;
         }
         if (entry.catalog == null) return;
@@ -982,7 +982,7 @@ public final class MainActivity extends Activity {
         // separate so Back from playback never loops straight into playback again.
         WatchHistory.Entry saved = item.kind.equals("movie")
             ? watchHistory.get(WatchHistory.key(item.kind, item.id, 1, 1)) : null;
-        if (saved != null && saved.resumePosition() > 0) showPlayer(item, 1, 1, saved.source);
+        if (saved != null && saved.resumePosition() > 0) startDefaultPlayback(item, 1, 1);
         else showDetail(item);
     }
 
@@ -1047,17 +1047,10 @@ public final class MainActivity extends Activity {
         synopsis.setLineSpacing(dp(2), 1);
         details.addView(synopsis);
         gap(details, 16);
-        String[] names = sourceNames(item);
-        LinearLayout sources = null;
-        for (int i = 0; i < names.length; i++) {
-            if (i % 3 == 0) { sources = row(); details.addView(sources); }
-            final int source = i;
-            Button choice = button(names[i], () -> showPlayer(item, season, episode, source));
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(42), 1);
-            p.rightMargin = dp(8); p.bottomMargin = dp(8);
-            sources.addView(choice, p);
-            if (i == 0) choice.requestFocus();
-        }
+        Button play = button("Play", () -> startDefaultPlayback(item, season, episode));
+        play.setTag("title-play");
+        details.addView(play, new LinearLayout.LayoutParams(dp(170), dp(44)));
+        play.requestFocus();
         trailerPreview = new TrailerPreview(this, root, shade, fade, pageChrome);
         trailerPreview.start(api, item.kind, item.id);
         int request = generation;
@@ -1118,7 +1111,7 @@ public final class MainActivity extends Activity {
                 entry.setFocusableInTouchMode(true);
                 entry.setClickable(true);
                 entry.setBackground(shape(PANEL, Color.TRANSPARENT));
-                entry.setOnClickListener(v -> chooseSource(item, number, ep));
+                entry.setOnClickListener(v -> startDefaultPlayback(item, number, ep));
                 entry.setOnFocusChangeListener((v, focused) -> entry.setBackground(shape(focused ? CONTROL : PANEL, focused ? WHITE : Color.TRANSPARENT)));
                 TextView ordinal = text(String.valueOf(ep), 20, MUTED, false);
                 entry.addView(ordinal, new LinearLayout.LayoutParams(dp(40), -1));
@@ -1152,8 +1145,8 @@ public final class MainActivity extends Activity {
         showPlayer(item, 1, 1, 0);
     }
 
-    private void chooseSource(Item item, int s, int e) {
-        showSourceChooser(item, s, e, false);
+    private void startDefaultPlayback(Item item, int s, int e) {
+        showPlayer(item, s, e, PlaybackChoice.DEFAULT);
     }
 
     private void showSourceChooser(Item item, int s, int e, boolean playing) {

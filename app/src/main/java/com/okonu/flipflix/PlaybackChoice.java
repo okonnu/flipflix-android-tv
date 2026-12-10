@@ -3,6 +3,7 @@ package com.okonu.flipflix;
 /** Stable history IDs: the original 0..2 providers now explicitly mean Native. */
 final class PlaybackChoice {
     static final int COUNT = 6;
+    static final int DEFAULT = 4; // Rift Web; IDs remain stable for history and manual fallback.
     private static final String[] PROVIDERS = {"Bolt", "Rift", "Fast"};
     private PlaybackChoice() { }
     static int normalize(int id) { return id >= 0 && id < COUNT ? id : 0; }

@@ -205,6 +205,7 @@ public final class WatchHistoryTest {
             WebView web = (WebView) field(rule.getActivity(), "player"); web.stopLoading(); web.loadUrl("about:blank");
             assertEquals(true, field(rule.getActivity(), "playerOpen"));
             assertEquals(2, field(rule.getActivity(), "season")); assertEquals(3, field(rule.getActivity(), "episode"));
+            assertEquals(PlaybackChoice.DEFAULT, field(rule.getActivity(), "currentSourceIndex"));
             assertEquals(240000, ((PlaybackRecovery) field(rule.getActivity(), "recovery")).restartPosition());
             invoke("closePlayer"); assertEquals("History", field(rule.getActivity(), "section"));
             assertNotNull(field(rule.getActivity(), "discovery"));
@@ -283,7 +284,7 @@ public final class WatchHistoryTest {
             invoke("openTitle", item);
             WebView web = (WebView) field(rule.getActivity(), "player"); web.stopLoading(); web.loadUrl("about:blank");
             assertEquals(true, field(rule.getActivity(), "playerOpen"));
-            assertEquals(2, field(rule.getActivity(), "currentSourceIndex"));
+            assertEquals(PlaybackChoice.DEFAULT, field(rule.getActivity(), "currentSourceIndex"));
             assertEquals(120000, ((PlaybackRecovery) field(rule.getActivity(), "recovery")).restartPosition());
             invoke("closePlayer");
             assertEquals(false, field(rule.getActivity(), "playerOpen"));

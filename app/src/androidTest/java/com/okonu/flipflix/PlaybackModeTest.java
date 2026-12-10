@@ -86,7 +86,8 @@ public final class PlaybackModeTest {
         if (!"true".equals(InstrumentationRegistry.getArguments().getString("captureUi"))) return;
         android.graphics.Bitmap shot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
         assertNotNull(shot);
-        try (java.io.FileOutputStream out = new java.io.FileOutputStream("/sdcard/Download/" + name + ".png")) {
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(
+                rule.getActivity().getExternalFilesDir("test-screenshots"), name + ".png"))) {
             shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
         } catch (Exception e) { throw new AssertionError(e); }
         finally { shot.recycle(); }
@@ -156,6 +157,7 @@ public final class PlaybackModeTest {
     }
 
     @Test public void choicesHaveStableProviderAndModeIds() {
+        assertEquals("Rift - Web", PlaybackChoice.label(PlaybackChoice.DEFAULT));
         assertArrayEquals(new int[]{0,3,1,4,2,5}, PlaybackChoice.displayOrder());
         for (int provider = 0; provider < 3; provider++) {
             assertTrue(PlaybackChoice.nativeMode(provider)); assertFalse(PlaybackChoice.nativeMode(provider + 3));

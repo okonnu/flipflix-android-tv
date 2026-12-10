@@ -68,7 +68,8 @@ public final class WebPlaybackFailureTest {
         if (!"true".equals(InstrumentationRegistry.getArguments().getString("captureUi"))) return;
         SystemClock.sleep(350);
         android.graphics.Bitmap bitmap = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
-        try (java.io.FileOutputStream out = new java.io.FileOutputStream("/sdcard/Download/" + name + ".png")) { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out); }
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(
+                rule.getActivity().getExternalFilesDir("test-screenshots"), name + ".png"))) { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out); }
         finally { bitmap.recycle(); }
     }
     @Test public void failedProviderFrameShowsRecoveryInsteadOfBlankScreen() throws Exception {
@@ -83,6 +84,7 @@ public final class WebPlaybackFailureTest {
             assertNotNull(text(root, "Retry"));
             assertNotNull(text(root, "Change source"));
             assertNotNull(text(root, "Back"));
+            assertNull("Keep the approved recovery layout unchanged", text(root, "Try another source"));
         });
         capture("darkflix-source-error");
         key(KeyEvent.KEYCODE_DPAD_RIGHT);
@@ -93,6 +95,34 @@ public final class WebPlaybackFailureTest {
         main(() -> assertTrue(((PlaybackFeedback) field("playbackFeedback")).hasFocus()));
         key(KeyEvent.KEYCODE_BACK);
         main(() -> assertFalse((Boolean) field("playerOpen")));
+    }
+    @Test public void failureChangeSourceOffersAllChoicesAndRetainsProgress() throws Exception {
+        Object item = item();
+        main(() -> {
+            invoke("showPlayerAtPosition", item, 1, 1, PlaybackChoice.DEFAULT, 120000L);
+            WebView web = (WebView) field("player"); web.stopLoading();
+            fail(web, web.getWebViewClient(), "https://embed.vidrift.in/embed/movie/45745");
+        });
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
+        main(() -> assertEquals("Change source", ((TextView) rule.getActivity().getCurrentFocus()).getText().toString()));
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        main(() -> {
+            android.app.AlertDialog dialog = (android.app.AlertDialog) field("playerSourceDialog");
+            assertNotNull(dialog);
+            View decor = dialog.getWindow().getDecorView();
+            for (String label : PlaybackChoice.labels()) assertNotNull(label, text(decor, label));
+            assertEquals("Rift - Web", ((TextView) decor.findFocus()).getText().toString());
+        });
+        key(KeyEvent.KEYCODE_DPAD_UP); key(KeyEvent.KEYCODE_DPAD_UP);
+        main(() -> assertEquals("Bolt - Web", ((TextView) ((android.app.AlertDialog) field("playerSourceDialog"))
+            .getWindow().getDecorView().findFocus()).getText().toString()));
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        main(() -> {
+            assertEquals(3, field("currentSourceIndex"));
+            assertEquals(true, field("providerInput")); assertNull(field("nativePlayer"));
+            assertEquals(120000, ((PlaybackRecovery) field("recovery")).restartPosition());
+            ((WebView) field("player")).stopLoading(); invoke("closePlayer");
+        });
     }
     @Test public void ignoresAuxiliaryErrorsAndStaleSourceCallbacks() throws Exception {
         Object item = item();
@@ -116,6 +146,7 @@ public final class WebPlaybackFailureTest {
             ((Runnable) field("webStartupDeadline")).run();
             assertNotNull(text((View) field("root"), "Still waiting for this source"));
             assertNotNull(text((View) field("root"), "Return to player"));
+            assertNotNull(text((View) field("root"), "Change source"));
         });
         capture("darkflix-web-timeout");
         key(KeyEvent.KEYCODE_DPAD_CENTER);
