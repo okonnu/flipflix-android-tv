@@ -3,12 +3,10 @@ package com.okonu.flipflix;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.TextView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -75,7 +73,7 @@ final class AppStyle {
         if (text.contains("native")) return "screen";
         if (text.contains("source") || text.contains("server")) return "source";
         if (text.contains("darkflix") || text.contains("update") || text.contains("install") || text.contains("version")) return "download";
-        if (text.contains("profile")) return "profile";
+        if (text.contains("credit") || text.contains("license")) return "info";
         if (text.contains("librar")) return "library";
         if (text.contains("history")) return "history";
         if (text.contains("movie") || text.contains("show") || text.equals("browse")) return "browse";
@@ -123,26 +121,16 @@ final class AppStyle {
         }
         if (view instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) decorate(((ViewGroup) view).getChildAt(i));
     }
-    static void profile(Activity activity) {
-        SharedPreferences prefs = activity.getSharedPreferences("discovery", 0);
-        EditText name = new EditText(activity); name.setSingleLine(true); name.setText(prefs.getString("profile", "Guest"));
-        name.setSelectAllOnFocus(true); name.setTextColor(Color.WHITE); name.setTextSize(16);
-        name.setPadding(dp(activity, 20), dp(activity, 12), dp(activity, 20), dp(activity, 12));
-        AlertDialog profile = modal(activity, "Local profile")
-            .setMessage("A name for this device. No online account or sign-in is required.").setView(name)
-            .setPositiveButton("Save", (d, w) -> prefs.edit().putString("profile", name.getText().toString().trim()).apply())
-            .setNeutralButton("Media credits", (d, w) -> {
-                AlertDialog credits = modal(activity, "Media credits")
-                    .setMessage("Movie and series listings and artwork: TMDB, accessed through Pantyflix's catalog API.\n\nThis product uses the TMDB API but is not endorsed or certified by TMDB.\n\nStreaming availability data provided by JustWatch. Popular on service rows show US subscription catalogs, not playback sources or a guarantee that a stream is available.\n\nAvailable trailers play through YouTube. Live sports listings come from the Streamed service through Pantyflix. Playback availability and options depend on the selected provider.\n\nStartup soundtrack: Epic Cinematic Logo Reveal by BreakzStudios (Pixabay #333643), adapted under the Pixabay Content License.")
-                    .setNeutralButton("Software licenses", (c, which) -> softwareLicenses(activity))
-                    .setPositiveButton("OK", null).create();
-                credits.show(); dialog(credits, 500, -2);
-            }).setNegativeButton("Cancel", null).create();
-        profile.show(); dialog(profile, 460, -2);
+    static void mediaCredits(Activity activity) {
+        AlertDialog credits = modal(activity, "Media credits")
+            .setMessage("Movie and series listings and artwork: TMDB, accessed through Pantyflix's catalog API.\n\nThis product uses the TMDB API but is not endorsed or certified by TMDB.\n\nStreaming availability data provided by JustWatch. Popular on service rows show US subscription catalogs, not playback sources or a guarantee that a stream is available.\n\nAvailable trailers play through YouTube. Live sports listings come from the Streamed service through Pantyflix. Playback availability and options depend on the selected provider.\n\nStartup soundtrack: Epic Cinematic Logo Reveal by BreakzStudios (Pixabay #333643), adapted under the Pixabay Content License.")
+            .setNeutralButton("Software licenses", (c, which) -> softwareLicenses(activity))
+            .setPositiveButton("OK", null).create();
+        credits.show(); dialog(credits, 500, -2);
     }
     private static void softwareLicenses(Activity activity) {
         StringBuilder text = new StringBuilder();
-        for (String asset : new String[]{"native-playback.txt", "Apache-2.0.txt"}) {
+        for (String asset : new String[]{"native-playback.txt", "Apache-2.0.txt", "Phosphor-Icons.txt"}) {
             try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(activity.getAssets().open("licenses/" + asset), java.nio.charset.StandardCharsets.UTF_8))) {
                 String line; while ((line = reader.readLine()) != null) text.append(line).append('\n');
                 text.append('\n');

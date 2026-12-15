@@ -12,7 +12,6 @@ import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -50,7 +49,6 @@ final class DiscoveryView extends FrameLayout {
     private final NavigationRail rail;
     private final TextView category, title, metadata, description, credit;
     private final Button watch, save;
-    private final List<ImageButton> railButtons;
     private final Position position;
     private DiscoveryItem current;
     private int selectedRow, selectedCard, artworkGeneration;
@@ -102,12 +100,12 @@ final class DiscoveryView extends FrameLayout {
         list = column(); list.setClipChildren(false); list.setPadding(dp(8), dp(8), dp(20), dp(60));
         scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
         rail = new NavigationRail(activity, actions::section, () -> { inRail = true; inHero = inHeading = false; });
-        railButtons = rail.buttons; addView(rail);
+        addView(rail);
         for (int i = 0; i < rows.size(); i++) { RowView r = new RowView(i); rowViews.add(r); list.addView(r.container); refreshRow(i); }
         if (rows.isEmpty()) {
             title.setText("Your library"); description.setText("Save a title with + Library, then find it here.");
             metadata.setText("Your saved titles stay on this device."); watch.setVisibility(GONE); save.setVisibility(GONE);
-            post(() -> railButtons.get(2).requestFocus());
+            post(rail::focusBrowse);
         }
     }
     private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -248,21 +246,18 @@ final class DiscoveryView extends FrameLayout {
         if (event.getAction() != KeyEvent.ACTION_DOWN) { preview.restartDelay(); return true; }
         preview.stop(); // A held arrow at a boundary still counts as active browsing.
         if (inRail) {
-            int index = railButtons.indexOf(activity.getCurrentFocus());
-            if (key == KeyEvent.KEYCODE_DPAD_RIGHT) focusCard(selectedRow, selectedCard);
-            else if (key == KeyEvent.KEYCODE_DPAD_UP) railButtons.get(Math.max(0, index - 1)).requestFocus();
-            else if (key == KeyEvent.KEYCODE_DPAD_DOWN) railButtons.get(Math.min(railButtons.size() - 1, index + 1)).requestFocus();
+            rail.navigate(key, () -> focusCard(selectedRow, selectedCard));
         } else if (inHero) {
             if (key == KeyEvent.KEYCODE_DPAD_DOWN) focusCard(selectedRow, selectedCard);
             else if (key == KeyEvent.KEYCODE_DPAD_RIGHT && save.getVisibility() == VISIBLE) save.requestFocus();
-            else if (key == KeyEvent.KEYCODE_DPAD_LEFT) { if (save.hasFocus()) watch.requestFocus(); else railButtons.get(2).requestFocus(); }
+            else if (key == KeyEvent.KEYCODE_DPAD_LEFT) { if (save.hasFocus()) watch.requestFocus(); else rail.focusBrowse(); }
         } else if (inHeading) {
             if (key == KeyEvent.KEYCODE_DPAD_RIGHT) focusCard(selectedRow, rows.get(selectedRow).lastIndex);
-            else if (key == KeyEvent.KEYCODE_DPAD_LEFT) railButtons.get(2).requestFocus();
+            else if (key == KeyEvent.KEYCODE_DPAD_LEFT) rail.focusBrowse();
             else if (key == KeyEvent.KEYCODE_DPAD_UP && selectedRow == 0) watch.requestFocus();
             else { int r = Math.max(0, Math.min(rows.size() - 1, selectedRow + (key == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1))); rowViews.get(r).heading.requestFocus(); }
         } else if (!rows.isEmpty()) {
-            if (key == KeyEvent.KEYCODE_DPAD_LEFT) { if (selectedCard == 0) railButtons.get(2).requestFocus(); else focusCard(selectedRow, selectedCard - 1); }
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT) { if (selectedCard == 0) rail.focusBrowse(); else focusCard(selectedRow, selectedCard - 1); }
             else if (key == KeyEvent.KEYCODE_DPAD_RIGHT) focusCard(selectedRow, selectedCard + 1);
             else if (key == KeyEvent.KEYCODE_DPAD_UP && selectedRow == 0) watch.requestFocus();
             else {

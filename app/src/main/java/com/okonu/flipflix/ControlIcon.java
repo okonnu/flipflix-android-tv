@@ -83,8 +83,9 @@ final class ControlIcon extends Drawable {
         } else if (name.equals("search")) {
             canvas.drawCircle(10, 10, 6.5f, paint);
             line(canvas, 15, 15, 21, 21);
-        } else if (name.equals("profile")) {
-            canvas.drawCircle(12, 8, 4, paint); canvas.drawArc(4, 12, 20, 25, 185, 170, false, paint);
+        } else if (name.equals("info")) {
+            canvas.drawCircle(12, 12, 9, paint);
+            line(canvas, 12, 11, 12, 17); canvas.drawCircle(12, 7, 0.6f, paint);
         } else if (name.equals("browse")) {
             canvas.drawRoundRect(3, 3, 10, 10, 1, 1, paint); canvas.drawRoundRect(14, 3, 21, 10, 1, 1, paint);
             canvas.drawRoundRect(3, 14, 10, 21, 1, 1, paint); canvas.drawRoundRect(14, 14, 21, 21, 1, 1, paint);

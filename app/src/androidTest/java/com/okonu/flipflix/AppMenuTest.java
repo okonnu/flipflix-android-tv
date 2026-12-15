@@ -99,6 +99,79 @@ public final class AppMenuTest {
             assertEquals(1, actions.get());
         } finally { main(() -> menu.dismissImmediately()); }
     }
+    private void visibleText(View view, java.util.Set<String> found) {
+        if (view instanceof android.widget.TextView) {
+            String value = ((android.widget.TextView) view).getText().toString();
+            if (!value.isEmpty()) found.add(value);
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) visibleText(group.getChildAt(i), found);
+        }
+    }
+    @Test public void genreSelectionKeepsItsIconAndBadgeWithoutExtraHeadingsOrDescriptions() throws Exception {
+        List<CatalogFilters.Option> options = new CatalogFilters("movie").options(CatalogFilters.GENRE);
+        String[] labels = new String[options.size()];
+        for (int i = 0; i < options.size(); i++) labels[i] = options.get(i).label;
+        main(() -> {
+            menu = AppMenu.choices(rule.getActivity(), "Genre", null, labels, 5, "settings",
+                GenreArtwork.forOptions(options), actions::set);
+            menu.show();
+        });
+        SystemClock.sleep(500);
+        try {
+            main(() -> {
+                View root = menu.getWindow().getDecorView();
+                java.util.Set<String> expected = new java.util.HashSet<>(java.util.Arrays.asList(labels));
+                expected.add("Genre"); expected.add("Press Back to return");
+                java.util.Set<String> actual = new java.util.HashSet<>(); visibleText(root, actual);
+                assertEquals("Only the title, genre names and existing Back hint are shown", expected, actual);
+                Button selected = (Button) menu.getCurrentFocus();
+                assertTrue(selected.isSelected());
+                assertTrue("Selection does not replace the genre artwork with a check", selected.getCompoundDrawables()[0]
+                    instanceof android.graphics.drawable.VectorDrawable);
+                View badge = root.findViewWithTag("menu-selected-5");
+                assertTrue(badge.isShown()); assertFalse(badge.isFocusable()); assertFalse(badge.isClickable());
+                assertTrue("Selection badge stays above the raised button", badge.getElevation() > selected.getElevation());
+                assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, badge.getImportantForAccessibility());
+                assertNull(root.findViewWithTag("menu-selected-6"));
+            });
+            capture("darkflix-genre-icons.png");
+            key(KeyEvent.KEYCODE_DPAD_DOWN); focus("Fantasy");
+            key(KeyEvent.KEYCODE_DPAD_DOWN); focus("Mystery");
+            key(KeyEvent.KEYCODE_DPAD_LEFT); focus("Music");
+            key(KeyEvent.KEYCODE_DPAD_DOWN); focus("Thriller");
+            key(KeyEvent.KEYCODE_DPAD_RIGHT); focus("War");
+            key(KeyEvent.KEYCODE_DPAD_RIGHT); focus("Western");
+            SystemClock.sleep(500);
+            main(() -> {
+                View cell = (View) menu.getCurrentFocus().getParent().getParent();
+                android.graphics.Rect visible = new android.graphics.Rect();
+                assertTrue(cell.getGlobalVisibleRect(visible));
+                assertEquals("Focused icon and its caption are fully on screen", cell.getHeight(), visible.height());
+            });
+            capture("darkflix-genre-icons-bottom.png");
+            key(KeyEvent.KEYCODE_DPAD_RIGHT); focus("Western");
+            main(() -> {
+                View last = menu.getCurrentFocus();
+                View third = menu.getWindow().getDecorView().findViewWithTag("menu-option-2");
+                int[] lastPosition = new int[2], thirdPosition = new int[2];
+                last.getLocationOnScreen(lastPosition); third.getLocationOnScreen(thirdPosition);
+                assertEquals("Last row keeps the same four-column alignment", thirdPosition[0], lastPosition[0]);
+            });
+            key(KeyEvent.KEYCODE_DPAD_UP); focus("Romance");
+            key(KeyEvent.KEYCODE_DPAD_UP); focus("History");
+            key(KeyEvent.KEYCODE_DPAD_UP); focus("Documentary");
+            key(KeyEvent.KEYCODE_DPAD_LEFT);
+            focus("Crime"); key(KeyEvent.KEYCODE_DPAD_RIGHT); focus("Documentary");
+            main(() -> {
+                assertFalse(menu.getCurrentFocus().isSelected());
+                assertTrue(menu.getWindow().getDecorView().findViewWithTag("menu-option-5").isSelected());
+            });
+            key(KeyEvent.KEYCODE_DPAD_CENTER); SystemClock.sleep(400);
+            assertEquals(6, actions.get());
+        } finally { main(() -> menu.dismissImmediately()); }
+    }
     @Test public void fullscreenGridHasPredictableRemoteFocusAndReturnsWithoutAction() throws Exception {
         show();
         try {
@@ -129,6 +202,42 @@ public final class AppMenuTest {
             key(KeyEvent.KEYCODE_DPAD_UP); focus("Previous episode");
             key(KeyEvent.KEYCODE_BACK); SystemClock.sleep(350);
             main(() -> { assertFalse(menu.isShowing()); assertEquals(0, actions.get()); });
+        } finally { main(() -> menu.dismissImmediately()); }
+    }
+    @Test public void genreChoicesKeepIconsAndLabelsInsideViewportWhileScrolling() throws Exception {
+        List<CatalogFilters.Option> options = new CatalogFilters("tv").options(CatalogFilters.GENRE);
+        String[] labels = new String[options.size()];
+        for (int i = 0; i < options.size(); i++) labels[i] = options.get(i).label;
+        main(() -> {
+            menu = AppMenu.choices(rule.getActivity(), "Genre", null, labels, labels.length - 1, "settings",
+                GenreArtwork.forOptions(options), actions::set);
+            menu.show();
+        });
+        SystemClock.sleep(700);
+        try {
+            focus("Western");
+            main(() -> {
+                View cell = (View) menu.getCurrentFocus().getParent().getParent();
+                android.graphics.Rect visible = new android.graphics.Rect();
+                assertTrue(cell.getGlobalVisibleRect(visible));
+                assertEquals(cell.getHeight(), visible.height());
+                assertEquals(cell.getWidth(), visible.width());
+                View first = menu.getWindow().getDecorView().findViewWithTag("menu-option-0");
+                int[] firstPosition = new int[2], lastPosition = new int[2];
+                first.getLocationOnScreen(firstPosition); menu.getCurrentFocus().getLocationOnScreen(lastPosition);
+                assertEquals("Final row starts at the first column, leaving trailing cells empty", firstPosition[0], lastPosition[0]);
+                View row = (View) cell.getParent();
+                int[] rowPosition = new int[2]; row.getLocationOnScreen(rowPosition);
+                View surface = menu.getWindow().getDecorView().findViewWithTag("playback-menu-surface");
+                assertEquals("The entire grid stays centered", surface.getWidth() / 2f,
+                    rowPosition[0] + row.getWidth() / 2f, 2f);
+            });
+            capture("darkflix-genre-responsive.png");
+            key(KeyEvent.KEYCODE_DPAD_UP);
+            main(() -> assertNotEquals("Western", menu.getCurrentFocus().getContentDescription()));
+            key(KeyEvent.KEYCODE_BACK); SystemClock.sleep(350);
+            main(() -> assertFalse(menu.isShowing()));
+            assertEquals(0, actions.get());
         } finally { main(() -> menu.dismissImmediately()); }
     }
     @Test public void fadesAreContinuousAndRepeatedClicksDispatchOnlyAfterFade() {

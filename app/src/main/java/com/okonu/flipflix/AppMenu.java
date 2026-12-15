@@ -3,6 +3,7 @@ package com.okonu.flipflix;
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Drawable;
@@ -18,6 +19,7 @@ import android.view.WindowManager;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -48,10 +50,17 @@ final class AppMenu extends Dialog {
     }
     static AppMenu choices(Context context, String title, String subtitle, String[] labels,
                            int selected, String icon, Selection choose) {
+        return choices(context, title, subtitle, labels, selected, icon, null, choose);
+    }
+    static AppMenu choices(Context context, String title, String subtitle, String[] labels,
+                           int selected, String icon, int[] artwork, Selection choose) {
+        if (artwork != null && artwork.length != labels.length) throw new IllegalArgumentException("Artwork must match choices");
         List<Action> actions = new ArrayList<>();
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
-            actions.add(new Action(labels[i], i == selected ? "check" : icon, () -> choose.choose(index), i == selected));
+            int resource = artwork == null ? 0 : artwork[i];
+            actions.add(new Action(labels[i], i == selected && resource == 0 ? "check" : icon,
+                () -> choose.choose(index), i == selected, resource));
         }
         return new AppMenu(context, title, subtitle, actions, selected, true);
     }
@@ -59,6 +68,7 @@ final class AppMenu extends Dialog {
     private final TextView focusedAction;
     private final List<Button> buttons = new ArrayList<>();
     private final int columns, initial;
+    private final boolean alignChoiceColumns;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable pendingAction;
     private boolean closing, disposed;
@@ -70,6 +80,7 @@ final class AppMenu extends Dialog {
 
     AppMenu(Context context, String title, String subtitle, List<Action> actions, int initial, boolean showNames) {
         super(context, R.style.AppMenuTheme);
+        alignChoiceColumns = showNames;
         this.initial = Math.max(0, Math.min(initial, actions.size() - 1));
         boolean wide = context.getResources().getDisplayMetrics().widthPixels / context.getResources().getDisplayMetrics().density >= 600;
         columns = Math.max(1, Math.min(actions.size(), wide ? (showNames && actions.size() > 6 ? 4 : 3) : 2));
@@ -84,15 +95,20 @@ final class AppMenu extends Dialog {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER_HORIZONTAL);
         content.setPadding(dp(8), dp(8), dp(8), dp(8));
-        TextView eyebrow = text("DARKFLIX", 12, AppStyle.MUTED);
-        eyebrow.setLetterSpacing(.14f);
-        content.addView(eyebrow);
+        // A null subtitle requests a title-only header, without branding or helper copy.
+        if (subtitle != null) {
+            TextView eyebrow = text("DARKFLIX", 12, AppStyle.MUTED);
+            eyebrow.setLetterSpacing(.14f);
+            content.addView(eyebrow);
+        }
         TextView heading = text(title, 30, Color.WHITE);
         heading.setTypeface(AppStyle.MEDIUM);
         content.addView(heading, spaced(-1, -2, 8));
-        TextView contextLine = text(subtitle, 15, AppStyle.TEXT);
-        contextLine.setMaxLines(2); contextLine.setEllipsize(TextUtils.TruncateAt.END);
-        content.addView(contextLine, spaced(-1, -2, 6));
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView contextLine = text(subtitle, 15, AppStyle.TEXT);
+            contextLine.setMaxLines(2); contextLine.setEllipsize(TextUtils.TruncateAt.END);
+            content.addView(contextLine, spaced(-1, -2, 6));
+        }
         focusedAction = text(actions.isEmpty() ? "" : actions.get(this.initial).label, 16, Color.WHITE);
         focusedAction.setTypeface(AppStyle.MEDIUM);
         focusedAction.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -101,7 +117,7 @@ final class AppMenu extends Dialog {
         for (int i = 0; i < actions.size(); i++) {
             if (i % columns == 0) {
                 row = new LinearLayout(context);
-                row.setGravity(Gravity.CENTER_HORIZONTAL);
+                row.setGravity(alignChoiceColumns ? Gravity.START : Gravity.CENTER_HORIZONTAL);
                 content.addView(row, spaced(gridWidth, -2, i == 0 ? 24 : 16));
             }
             Action action = actions.get(i);
@@ -110,7 +126,23 @@ final class AppMenu extends Dialog {
             buttons.add(tile);
             LinearLayout cell = new LinearLayout(context);
             cell.setOrientation(LinearLayout.VERTICAL); cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            cell.addView(tile, new LinearLayout.LayoutParams(dp(68), dp(68)));
+            FrameLayout tileFrame = new FrameLayout(context);
+            tileFrame.addView(tile, new FrameLayout.LayoutParams(-1, -1));
+            if (action.selected && action.artwork != 0) {
+                ImageView badge = new ImageView(context);
+                badge.setTag("menu-selected-" + i);
+                badge.setElevation(tile.getElevation() + dp(1));
+                badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                badge.setImageDrawable(new ControlIcon("check", Color.WHITE));
+                badge.setPadding(dp(3), dp(3), dp(3), dp(3));
+                GradientDrawable badgeBackground = new GradientDrawable();
+                badgeBackground.setShape(GradientDrawable.OVAL); badgeBackground.setColor(0xffb91c35);
+                badge.setBackground(badgeBackground);
+                FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP | Gravity.END);
+                badgeParams.topMargin = dp(2); badgeParams.setMarginEnd(dp(2));
+                tileFrame.addView(badge, badgeParams);
+            }
+            cell.addView(tileFrame, new LinearLayout.LayoutParams(dp(68), dp(68)));
             if (showNames) {
                 TextView name = text(action.label, 14, Color.WHITE); name.setGravity(Gravity.CENTER);
                 name.setTypeface(AppStyle.MEDIUM);
@@ -119,6 +151,15 @@ final class AppMenu extends Dialog {
                 cell.addView(name, spaced(-1, -2, 10));
             }
             row.addView(cell, new LinearLayout.LayoutParams(gridWidth / columns, showNames ? dp(112) : -2));
+            tile.setOnFocusChangeListener((v, focused) -> {
+                if (!focused) return;
+                focusedAction.setText(action.label);
+                // Scroll the whole item, not only its button, so the caption stays visible.
+                cell.post(() -> {
+                    if (tile.isFocused()) cell.requestRectangleOnScreen(
+                        new Rect(0, 0, cell.getWidth(), cell.getHeight()), !StartupIntro.motionEnabled(context));
+                });
+            });
         }
         if (!showNames) content.addView(focusedAction, spaced(-1, -2, 20));
         TextView hint = text("Press Back to return", 12, AppStyle.MUTED);
@@ -159,7 +200,6 @@ final class AppMenu extends Dialog {
         icon.setBounds(0, 0, iconSize, iconSize);
         button.setCompoundDrawables(icon, null, null, null);
         if (android.os.Build.VERSION.SDK_INT >= 26) button.setDefaultFocusHighlightEnabled(false);
-        button.setOnFocusChangeListener((v, focused) -> { if (focused) focusedAction.setText(action.label); });
         button.setOnClickListener(v -> { if (!closing && !disposed) { pendingAction = action.run; dismiss(); } });
         return button;
     }
@@ -210,6 +250,8 @@ final class AppMenu extends Dialog {
         int rowCount = Math.min(columns, buttons.size() - rowStart);
         int targetStart = rowStart + direction * columns;
         int targetCount = Math.min(columns, buttons.size() - targetStart);
+        // Named choices keep fixed columns; unused trailing cells are not focus targets.
+        if (alignChoiceColumns) return Math.min(targetStart + index % columns, buttons.size() - 1);
         // Match the nearest visual column even when the final row is centered.
         float x = (columns - rowCount) / 2f + index - rowStart;
         int targetColumn = Math.round(x - (columns - targetCount) / 2f);

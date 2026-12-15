@@ -270,6 +270,25 @@ public final class CatalogFiltersTest {
         main(() -> assertSame(buttons().get(0), activity().getCurrentFocus()));
     }
 
+    @Test public void browseKeepsUpdatesAndCreditsAvailableWithoutProfile() {
+        main(() -> invoke("showBrowseMenu")); awaitDialogFocus("Genres");
+        key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_DOWN);
+        awaitDialogFocus("App updates");
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); awaitDialogFocus("Credits");
+        capturePlay("Browse-no-profile");
+        key(KeyEvent.KEYCODE_DPAD_CENTER); SystemClock.sleep(500);
+        android.view.accessibility.AccessibilityNodeInfo root = instrumentation().getUiAutomation().getRootInActiveWindow();
+        assertNotNull(root);
+        assertFalse(root.findAccessibilityNodeInfosByText("Media credits").isEmpty());
+        List<android.view.accessibility.AccessibilityNodeInfo> licenses = root.findAccessibilityNodeInfosByText("Software licenses");
+        assertFalse(licenses.isEmpty());
+        assertTrue(licenses.get(0).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK));
+        SystemClock.sleep(500);
+        root = instrumentation().getUiAutomation().getRootInActiveWindow();
+        assertNotNull(root); assertFalse(root.findAccessibilityNodeInfosByText("Phosphor Icons").isEmpty());
+        key(KeyEvent.KEYCODE_BACK); awaitActivityWindow();
+    }
+
     @Test public void railReturnsToSameFilterAndCardWithConsistentUnclippedArtwork() {
         main(() -> reply(10)); instrumentation().waitForIdleSync();
         key(KeyEvent.KEYCODE_DPAD_LEFT);
@@ -301,8 +320,11 @@ public final class CatalogFiltersTest {
             assertTrue(((android.view.ViewGroup) field(activity(), "pageChrome")).isShown());
             invoke("openSection", "Search");
             NavigationRail rail = (NavigationRail) field(activity(), "navigationRail");
-            assertTrue(rail.isAttachedToWindow()); assertEquals(5, rail.buttons.size());
-            assertEquals("History", rail.buttons.get(4).getContentDescription());
+            assertTrue(rail.isAttachedToWindow()); assertEquals(4, rail.buttons.size());
+            assertEquals("Search", rail.buttons.get(0).getContentDescription());
+            assertEquals("Browse", rail.buttons.get(1).getContentDescription());
+            assertEquals("Library", rail.buttons.get(2).getContentDescription());
+            assertEquals("History", rail.buttons.get(3).getContentDescription());
             Button home = (Button) field(activity(), "topAction"); home.requestFocus();
             assertEquals(AppStyle.BG, home.getCurrentTextColor());
         });

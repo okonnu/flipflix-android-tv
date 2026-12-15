@@ -378,6 +378,7 @@ public final class MainActivity extends Activity {
                 else ui.post(() -> { if (updater != null) updater.showStatus(); });
             }, AppStyle.serviceArtwork(labels[i])));
         }
+        actions.add(new AppMenu.Action("Credits", "info", () -> AppStyle.mediaCredits(this)));
         int selectedIndex = java.util.Arrays.asList(destinations).indexOf(section);
         AppMenu dialog = new AppMenu(this, "Browse", "Choose where to explore", actions, Math.max(0, selectedIndex), true);
         dialog.setOnDismissListener(d -> {
@@ -863,7 +864,9 @@ public final class MainActivity extends Activity {
         String[] labels = new String[choices.size()];
         for (int i = 0; i < choices.size(); i++) labels[i] = choices.get(i).label;
         String title = CatalogFilters.TITLES[field] + (field == CatalogFilters.YEAR && section.equals("TV Shows") ? " (first aired)" : "");
-        AppMenu dialog = AppMenu.choices(this, title, section, labels, filters.selectedIndex(field), AppStyle.iconFor(title), index -> {
+        int[] artwork = field == CatalogFilters.GENRE ? GenreArtwork.forOptions(choices) : null;
+        AppMenu dialog = AppMenu.choices(this, title, field == CatalogFilters.GENRE ? null : section,
+            labels, filters.selectedIndex(field), AppStyle.iconFor(title), artwork, index -> {
                 if (activeFilters == filters && filters.select(field, choices.get(index).value)) applyCatalogFilters();
             });
         dialog.setOnDismissListener(d -> {

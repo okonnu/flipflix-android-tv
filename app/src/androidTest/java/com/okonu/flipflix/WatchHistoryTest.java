@@ -194,10 +194,10 @@ public final class WatchHistoryTest {
             store.save("tv:12:2:3", catalog("tv", 12), 2, 3, 0, state(240000));
             invoke("openSection", "Home");
             DiscoveryView home = (DiscoveryView) field(rule.getActivity(), "discovery");
-            NavigationRail rail = (NavigationRail) field(home, "rail"); rail.buttons.get(3).requestFocus();
+            NavigationRail rail = (NavigationRail) field(home, "rail"); rail.buttons.get(2).requestFocus();
             home.handleKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN));
             assertEquals("History", rule.getActivity().getCurrentFocus().getContentDescription());
-            rail.buttons.get(4).performClick();
+            rail.buttons.get(3).performClick();
             DiscoveryView history = (DiscoveryView) field(rule.getActivity(), "discovery");
             DiscoveryItem card = history.rows.get(0).items.get(0);
             assertTrue(card.history); assertEquals(240000, card.resumePosition); assertTrue(card.title.contains("S2 E3"));

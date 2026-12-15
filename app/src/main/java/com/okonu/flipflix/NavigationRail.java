@@ -16,18 +16,20 @@ import java.util.List;
 final class NavigationRail extends FrameLayout {
     interface Open { void accept(String section); }
     final List<ImageButton> buttons = new ArrayList<>();
+    private ImageButton browseButton;
     NavigationRail(Activity activity, Open open, Runnable focused) {
         super(activity); setBackgroundColor(0xf2070a11);
         LinearLayout items = new LinearLayout(activity); items.setOrientation(LinearLayout.VERTICAL); items.setGravity(Gravity.CENTER);
         addView(items, new LayoutParams(-1, -1));
-        String[] glyphs = {"profile", "search", "browse", "library", "history"};
-        String[] labels = {"Local profile", "Search", "Browse", "Library", "History"};
+        String[] glyphs = {"search", "browse", "library", "history"};
+        String[] labels = {"Search", "Browse", "Library", "History"};
         for (int i = 0; i < labels.length; i++) {
             String label = labels[i], glyph = glyphs[i];
             ImageButton b = new ImageButton(activity); b.setContentDescription(label); b.setFocusableInTouchMode(true);
             b.setPadding(dp(14), dp(14), dp(14), dp(14)); b.setImageDrawable(new ControlIcon(glyph, AppStyle.MUTED));
             b.setBackground(AppStyle.shape(activity, Color.TRANSPARENT, Color.TRANSPARENT));
-            b.setOnClickListener(v -> { if (label.equals("Local profile")) AppStyle.profile(activity); else open.accept(label); });
+            b.setOnClickListener(v -> open.accept(label));
+            if (label.equals("Browse")) browseButton = b;
             b.setOnFocusChangeListener((v, hasFocus) -> {
                 b.setBackground(AppStyle.shape(activity, hasFocus ? 0x30485261 : Color.TRANSPARENT, hasFocus ? AppStyle.MUTED : Color.TRANSPARENT));
                 b.setImageDrawable(new ControlIcon(glyph, hasFocus ? Color.WHITE : AppStyle.MUTED));
@@ -44,7 +46,7 @@ final class NavigationRail extends FrameLayout {
         addView(footer, new LayoutParams(-1, dp(26), Gravity.BOTTOM));
     }
     private int dp(int n) { return AppStyle.dp(getContext(), n); }
-    void focusBrowse() { buttons.get(2).requestFocus(); }
+    void focusBrowse() { browseButton.requestFocus(); }
     boolean navigate(int key, Runnable returnToContent) {
         if (!hasFocus()) return false;
         int index = buttons.indexOf(findFocus());

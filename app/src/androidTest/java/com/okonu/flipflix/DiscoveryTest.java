@@ -120,17 +120,41 @@ public final class DiscoveryTest {
         });
     }
     @Test public void railBoundaryAndClickableHeadingsReturnPredictably() {
+        main(() -> {
+            NavigationRail rail = (NavigationRail) field(view, "rail");
+            assertEquals(4, rail.buttons.size());
+            String[] labels = {"Search", "Browse", "Library", "History"};
+            for (int i = 0; i < labels.length; i++) assertEquals(labels[i], rail.buttons.get(i).getContentDescription());
+        });
         key(KeyEvent.KEYCODE_DPAD_LEFT);
         main(() -> assertEquals("Browse", rule.getActivity().getCurrentFocus().getContentDescription()));
+        key(KeyEvent.KEYCODE_DPAD_UP);
+        main(() -> assertEquals("Search", rule.getActivity().getCurrentFocus().getContentDescription()));
         key(KeyEvent.KEYCODE_DPAD_UP);
         main(() -> assertEquals("Search", rule.getActivity().getCurrentFocus().getContentDescription()));
         key(KeyEvent.KEYCODE_DPAD_CENTER); assertEquals("Search", section);
         key(KeyEvent.KEYCODE_DPAD_RIGHT);
         main(() -> assertTrue(card(0, 0).hasFocus()));
+        key(KeyEvent.KEYCODE_DPAD_UP); key(KeyEvent.KEYCODE_DPAD_LEFT);
+        main(() -> assertEquals("Browse", rule.getActivity().getCurrentFocus().getContentDescription()));
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); key(KeyEvent.KEYCODE_MENU); key(KeyEvent.KEYCODE_DPAD_LEFT);
+        main(() -> assertEquals("Browse", rule.getActivity().getCurrentFocus().getContentDescription()));
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
         key(KeyEvent.KEYCODE_MENU); key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER);
         assertEquals("Section 1", section);
         key(KeyEvent.KEYCODE_DPAD_RIGHT);
         main(() -> assertTrue(card(1, 0).hasFocus()));
+    }
+    @Test public void emptyLibraryStartsOnBrowseWithoutAProfileShortcut() {
+        main(() -> {
+            view.close(); root.removeAllViews(); rows.clear(); mount();
+        });
+        await("Empty library focuses Browse", () -> rule.getActivity().getCurrentFocus() != null
+            && "Browse".equals(rule.getActivity().getCurrentFocus().getContentDescription()));
+        key(KeyEvent.KEYCODE_DPAD_UP);
+        main(() -> assertEquals("Search", rule.getActivity().getCurrentFocus().getContentDescription()));
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
+        main(() -> assertEquals("Search", rule.getActivity().getCurrentFocus().getContentDescription()));
     }
     @Test public void movementAnimatesAnchorsLeftAndDoesNotClipSelectedCard() {
         final List<Integer> frames = new ArrayList<>();
