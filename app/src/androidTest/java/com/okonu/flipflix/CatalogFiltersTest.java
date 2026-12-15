@@ -189,7 +189,7 @@ public final class CatalogFiltersTest {
                 names[1] = filters().options(index).get(1).label;
             });
             key(KeyEvent.KEYCODE_DPAD_CENTER); awaitDialogFocus(names[0]);
-            key(KeyEvent.KEYCODE_DPAD_DOWN); awaitDialogFocus(names[1]);
+            key(KeyEvent.KEYCODE_DPAD_RIGHT); awaitDialogFocus(names[1]);
             key(KeyEvent.KEYCODE_DPAD_CENTER); awaitActivityWindow();
             main(() -> {
                 assertEquals(filters().options(index).get(1).value, filters().value(index));
@@ -203,7 +203,7 @@ public final class CatalogFiltersTest {
         key(KeyEvent.KEYCODE_DPAD_UP);
         main(() -> assertSame(buttons().get(4), activity().getCurrentFocus()));
         key(KeyEvent.KEYCODE_DPAD_CENTER); awaitDialogFocus("Newest first");
-        key(KeyEvent.KEYCODE_DPAD_DOWN); awaitDialogFocus("Oldest first");
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); awaitDialogFocus("Oldest first");
         key(KeyEvent.KEYCODE_BACK); awaitActivityWindow();
         main(() -> assertEquals("newest", filters().value(CatalogFilters.SORT)));
         key(KeyEvent.KEYCODE_DPAD_RIGHT); key(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -247,7 +247,7 @@ public final class CatalogFiltersTest {
         // The rail's Browse action offers direct destinations while preserving the page if canceled.
         main(() -> ((NavigationRail) field(activity(), "navigationRail")).focusBrowse());
         key(KeyEvent.KEYCODE_DPAD_CENTER); awaitDialogFocus("Movies - browse & filter");
-        key(KeyEvent.KEYCODE_DPAD_DOWN); awaitDialogFocus("TV Shows - browse & filter");
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); awaitDialogFocus("TV Shows - browse & filter");
         key(KeyEvent.KEYCODE_DPAD_CENTER); awaitActivityWindow();
         main(() -> {
             assertEquals("TV Shows", field(activity(), "section"));
@@ -257,7 +257,7 @@ public final class CatalogFiltersTest {
             for (Button b : buttons()) assertTrue(b.isShown());
         });
         key(KeyEvent.KEYCODE_MENU); awaitDialogFocus("TV Shows - browse & filter");
-        key(KeyEvent.KEYCODE_DPAD_UP); awaitDialogFocus("Movies - browse & filter");
+        key(KeyEvent.KEYCODE_DPAD_LEFT); awaitDialogFocus("Movies - browse & filter");
         key(KeyEvent.KEYCODE_DPAD_CENTER); awaitActivityWindow();
         main(() -> {
             assertEquals("Movies", field(activity(), "section"));
@@ -308,7 +308,7 @@ public final class CatalogFiltersTest {
     }
 
     @Test @androidx.test.filters.SdkSuppress(minSdkVersion = 24)
-    public void singlePlayButtonKeepsStyleAndStartsRiftWebForMoviesAndShows() {
+    public void singlePlayButtonKeepsStyleAndStartsBoltWebForMoviesAndShows() {
         for (String section : new String[]{"Movies", "TV Shows"}) {
             Button[] play = new Button[1];
             Button[] back = new Button[1];
@@ -359,7 +359,7 @@ public final class CatalogFiltersTest {
         finally { shot.recycle(); }
     }
 
-    @Test public void episodeSelectionStartsRiftWebWithoutSourcePrompt() throws Exception {
+    @Test public void episodeSelectionStartsBoltWebWithoutSourcePrompt() throws Exception {
         JSONObject detail = new JSONObject().put("seasons", new JSONArray().put(new JSONObject().put("season_number", 1)));
         JSONObject episodePage = new JSONObject().put("episodes", new JSONArray().put(new JSONObject()
             .put("episode_number", 3).put("name", "A new beginning")));
@@ -502,12 +502,8 @@ public final class CatalogFiltersTest {
                     for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
                         if (window == activity().getWindow().getDecorView() || !window.hasWindowFocus()) continue;
                         View input = window.findFocus();
-                        // The ListView owns input, while its selected option
-                        // supplies the text. Accessibility may lag either state.
-                        if (input instanceof android.widget.ListView) {
-                            Object item = ((android.widget.ListView) input).getSelectedItem();
-                            selected[0] = item == null ? "" : item.toString();
-                        } else if (input instanceof TextView) selected[0] = ((TextView) input).getText().toString();
+                        if (input != null && input.getContentDescription() != null) selected[0] = input.getContentDescription().toString();
+                        else if (input instanceof TextView) selected[0] = ((TextView) input).getText().toString();
                         if (text.equals(selected[0])) ready[0] = true;
                     }
                 });
@@ -518,13 +514,8 @@ public final class CatalogFiltersTest {
             }
             android.view.accessibility.AccessibilityNodeInfo root = instrumentation().getUiAutomation().getRootInActiveWindow();
             android.view.accessibility.AccessibilityNodeInfo input = root == null ? null : root.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT);
-            focused = input == null ? "" : String.valueOf(input.getText());
+            focused = input == null ? "" : String.valueOf(input.getContentDescription() == null ? input.getText() : input.getContentDescription());
             if (text.equals(focused)) return;
-            // A native single-choice ListView owns input focus; its selected row
-            // (unlike a standalone Button) carries the option's accessible text.
-            if (root != null) for (android.view.accessibility.AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(text)) {
-                if (text.contentEquals(node.getText() == null ? "" : node.getText()) && node.isSelected()) return;
-            }
             SystemClock.sleep(50);
         }
         assertEquals("Filter dialog has remote focus", text, focused);

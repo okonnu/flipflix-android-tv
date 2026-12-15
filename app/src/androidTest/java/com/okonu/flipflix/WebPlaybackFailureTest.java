@@ -63,7 +63,17 @@ public final class WebPlaybackFailureTest {
         client.onReceivedHttpError(web, request(url), new WebResourceResponse("text/html", "UTF-8", 503,
             "Unavailable", Collections.emptyMap(), new java.io.ByteArrayInputStream(new byte[0])));
     }
-    private void key(int code) { InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code); SystemClock.sleep(150); }
+    private void key(int code) { InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code); SystemClock.sleep(400); }
+    private interface Check { boolean ready(); }
+    private void await(String message, Check check) {
+        java.util.concurrent.atomic.AtomicBoolean ready = new java.util.concurrent.atomic.AtomicBoolean();
+        long deadline = SystemClock.uptimeMillis() + 7000;
+        while (!ready.get() && SystemClock.uptimeMillis() < deadline) {
+            main(() -> ready.set(check.ready()));
+            if (!ready.get()) SystemClock.sleep(50);
+        }
+        assertTrue(message, ready.get());
+    }
     private void capture(String name) throws Exception {
         if (!"true".equals(InstrumentationRegistry.getArguments().getString("captureUi"))) return;
         SystemClock.sleep(350);
@@ -92,14 +102,15 @@ public final class WebPlaybackFailureTest {
         key(KeyEvent.KEYCODE_DPAD_CENTER);
         capture("darkflix-source-picker");
         key(KeyEvent.KEYCODE_BACK);
-        main(() -> assertTrue(((PlaybackFeedback) field("playbackFeedback")).hasFocus()));
+        await("Fade completes and error actions regain remote focus", () -> field("playerSourceDialog") == null
+            && rule.getActivity().hasWindowFocus() && ((PlaybackFeedback) field("playbackFeedback")).hasFocus());
         key(KeyEvent.KEYCODE_BACK);
         main(() -> assertFalse((Boolean) field("playerOpen")));
     }
-    @Test public void failureChangeSourceOffersAllChoicesAndRetainsProgress() throws Exception {
+    @Test public void failureChangeSourceOffersOnlyWebChoicesAndRetainsProgress() throws Exception {
         Object item = item();
         main(() -> {
-            invoke("showPlayerAtPosition", item, 1, 1, PlaybackChoice.DEFAULT, 120000L);
+            invoke("showPlayerAtPosition", item, 1, 1, 4, 120000L);
             WebView web = (WebView) field("player"); web.stopLoading();
             fail(web, web.getWebViewClient(), "https://embed.vidrift.in/embed/movie/45745");
         });
@@ -107,16 +118,18 @@ public final class WebPlaybackFailureTest {
         main(() -> assertEquals("Change source", ((TextView) rule.getActivity().getCurrentFocus()).getText().toString()));
         key(KeyEvent.KEYCODE_DPAD_CENTER);
         main(() -> {
-            android.app.AlertDialog dialog = (android.app.AlertDialog) field("playerSourceDialog");
+            android.app.Dialog dialog = (android.app.Dialog) field("playerSourceDialog");
             assertNotNull(dialog);
             View decor = dialog.getWindow().getDecorView();
-            for (String label : PlaybackChoice.labels()) assertNotNull(label, text(decor, label));
-            assertEquals("Rift - Web", ((TextView) decor.findFocus()).getText().toString());
+            for (int id : PlaybackChoice.displayOrder()) assertNotNull(PlaybackChoice.label(id), text(decor, PlaybackChoice.label(id)));
+            for (int id = 0; id < 3; id++) assertNull("Native choices stay hidden", text(decor, PlaybackChoice.label(id)));
+            assertEquals("Rift - Web", decor.findFocus().getContentDescription().toString());
         });
-        key(KeyEvent.KEYCODE_DPAD_UP); key(KeyEvent.KEYCODE_DPAD_UP);
-        main(() -> assertEquals("Bolt - Web", ((TextView) ((android.app.AlertDialog) field("playerSourceDialog"))
-            .getWindow().getDecorView().findFocus()).getText().toString()));
+        key(KeyEvent.KEYCODE_DPAD_LEFT);
+        main(() -> assertEquals("Bolt - Web", ((android.app.Dialog) field("playerSourceDialog"))
+            .getWindow().getDecorView().findFocus().getContentDescription().toString()));
         key(KeyEvent.KEYCODE_DPAD_CENTER);
+        await("Fade completes before switching the provider", () -> (Integer) field("currentSourceIndex") == 3 && field("playerSourceDialog") == null);
         main(() -> {
             assertEquals(3, field("currentSourceIndex"));
             assertEquals(true, field("providerInput")); assertNull(field("nativePlayer"));
@@ -137,6 +150,49 @@ public final class WebPlaybackFailureTest {
             assertFalse(((PlaybackFeedback) field("playbackFeedback")).failed());
             invoke("closePlayer"); oldDeadline.run();
             assertNull(field("playbackFeedback"));
+        });
+    }
+    @Test public void defaultBoltTimeoutFallsBackOnceToRiftWithResumeAndStaleCallbacksIgnored() throws Exception {
+        Object item = item();
+        JSONObject catalog = new JSONObject().put("id", 45745).put("media_type", "movie").put("title", "Sintel");
+        main(() -> {
+            PlaybackBackend.State saved = new PlaybackBackend.State();
+            saved.available = true; saved.position = 120000; saved.duration = 900000;
+            ((WatchHistory) field("watchHistory")).save("movie:45745", catalog, 1, 1, 5, saved);
+            invoke("startDefaultPlayback", item, 1, 1);
+            assertEquals(3, field("currentSourceIndex"));
+            WebView web = (WebView) field("player"); web.stopLoading();
+            Runnable oldDeadline = (Runnable) field("webStartupDeadline");
+            WebViewClient oldClient = web.getWebViewClient();
+            oldDeadline.run();
+            assertEquals(4, field("currentSourceIndex")); web.stopLoading();
+            assertTrue((Boolean) field("providerInput")); assertNull(field("nativePlayer"));
+            assertEquals(120000, ((PlaybackRecovery) field("recovery")).restartPosition());
+            oldDeadline.run(); fail(web, oldClient, "https://embed.vidrift.in/embed/movie/45745");
+            assertFalse(((PlaybackFeedback) field("playbackFeedback")).failed());
+            ((Runnable) field("webStartupDeadline")).run();
+            assertEquals(4, field("currentSourceIndex"));
+            assertNotNull(text((View) field("root"), "Still waiting for this source"));
+            assertEquals(120000, ((PlaybackRecovery) field("recovery")).restartPosition());
+            invoke("closePlayer");
+            rule.getActivity().getSharedPreferences("watch_history", 0).edit().remove("movie:45745").commit();
+        });
+    }
+    @Test public void defaultBoltDocumentErrorFallsBackButOpeningMenuKeepsUserInControl() throws Exception {
+        Object item = item();
+        main(() -> {
+            invoke("startDefaultPlayback", item, 1, 1);
+            WebView web = (WebView) field("player"); web.stopLoading();
+            fail(web, web.getWebViewClient(), "https://vidbolt.xyz/movie/45745");
+            assertEquals(4, field("currentSourceIndex"));
+            web.stopLoading(); invoke("closePlayer");
+            invoke("startDefaultPlayback", item, 1, 1);
+            web = (WebView) field("player"); web.stopLoading();
+            invoke("showWebActions");
+            ((Runnable) field("webStartupDeadline")).run();
+            assertEquals(3, field("currentSourceIndex"));
+            assertTrue(((PlaybackFeedback) field("playbackFeedback")).failed());
+            invoke("closePlayer");
         });
     }
     @Test public void timeoutAllowsReturnAndRetryCreatesFreshPlayer() throws Exception {

@@ -1,6 +1,5 @@
 package com.okonu.flipflix;
 
-import android.app.AlertDialog;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -90,18 +89,17 @@ public final class NativeStrategyTest {
             if (focusIn(((ViewGroup)view).getChildAt(i), label)) return true;
         return false;
     }
-    private AlertDialog dialog() {
-        try { java.lang.reflect.Field f = PlaybackControls.class.getDeclaredField("settingsDialog"); f.setAccessible(true); return (AlertDialog) f.get(controls); }
+    private AppMenu dialog() {
+        try { java.lang.reflect.Field f = PlaybackControls.class.getDeclaredField("settingsDialog"); f.setAccessible(true); return (AppMenu) f.get(controls); }
         catch (Exception e) { throw new AssertionError(e); }
     }
     private void awaitDialog() { await("Remote dialog owns input", () -> dialog() != null && dialog().isShowing() && dialog().getWindow().getDecorView().hasWindowFocus()); }
     private void selectOption(int index) {
-        AlertDialog[] target = new AlertDialog[1];
-        main(() -> { target[0] = dialog(); target[0].getListView().requestFocus(); target[0].getListView().setSelection(index); });
+        AppMenu[] target = new AppMenu[1];
+        main(() -> { target[0] = dialog(); target[0].getWindow().getDecorView().findViewWithTag("menu-option-" + index).requestFocus(); });
         await("Requested menu row owns remote focus", () -> dialog() == target[0]
-            && target[0].getListView().getSelectedItemPosition() == index
-            && target[0].getListView().getSelectedView() != null);
-        key(KeyEvent.KEYCODE_DPAD_CENTER);
+            && target[0].getCurrentFocus() == target[0].getWindow().getDecorView().findViewWithTag("menu-option-" + index));
+        key(KeyEvent.KEYCODE_DPAD_CENTER); SystemClock.sleep(350);
     }
     private int videoHeight() {
         androidx.media3.common.Format format = NativeFirstPlaybackTest.exoPlayer(playback).getVideoFormat();
@@ -110,7 +108,7 @@ public final class NativeStrategyTest {
     private void capture(String name) throws Exception {
         android.graphics.Bitmap image = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
         assertNotNull(image);
-        try (FileOutputStream out = new FileOutputStream("/sdcard/Download/" + name + ".png")) { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out); }
+        try (FileOutputStream out = new FileOutputStream(new File(rule.getActivity().getExternalFilesDir("test-screenshots"), name + ".png"))) { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out); }
         finally { image.recycle(); }
     }
     @Test public void qualityAudioAndSubtitlesSelectActualTracks() throws Exception {
@@ -119,7 +117,10 @@ public final class NativeStrategyTest {
             && playback.state().settings.get("audio").size() == 2 && playback.state().subtitles.size() == 2);
         focus("Video quality"); key(KeyEvent.KEYCODE_DPAD_CENTER); awaitDialog();
         capture("darkflix-exo-quality");
-        main(() -> assertEquals(3, dialog().getListView().getCount()));
+        main(() -> {
+            assertNotNull(dialog().getWindow().getDecorView().findViewWithTag("menu-option-2"));
+            assertNull(dialog().getWindow().getDecorView().findViewWithTag("menu-option-3"));
+        });
         selectOption(1);
         await("Exo decodes the chosen lower rendition", () -> videoHeight() == 90);
         main(() -> {

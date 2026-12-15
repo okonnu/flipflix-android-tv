@@ -1,6 +1,6 @@
 package com.okonu.flipflix;
 
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
@@ -84,6 +84,7 @@ public final class PlaybackModeTest {
     }
     private void capture(String name) {
         if (!"true".equals(InstrumentationRegistry.getArguments().getString("captureUi"))) return;
+        SystemClock.sleep(400); // Capture the settled menu, not a crossfade frame.
         android.graphics.Bitmap shot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
         assertNotNull(shot);
         try (java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(
@@ -102,24 +103,24 @@ public final class PlaybackModeTest {
             for (int i = 0; i < 2; i++) {
                 key(KeyEvent.KEYCODE_MENU);
                 await("Web menu has window focus", () -> field("webActionsDialog") != null
-                    && ((AlertDialog) field("webActionsDialog")).getWindow().getDecorView().hasWindowFocus());
+                    && ((Dialog) field("webActionsDialog")).getWindow().getDecorView().hasWindowFocus());
                 capture("darkflix-web-actions");
                 key(KeyEvent.KEYCODE_BACK);
                 await("Return to web input", () -> field("webActionsDialog") == null && rule.getActivity().hasWindowFocus());
             }
             key(KeyEvent.KEYCODE_BACK);
             await("Back opens web options", () -> field("webActionsDialog") != null
-                && ((AlertDialog) field("webActionsDialog")).getWindow().getDecorView().hasWindowFocus());
-            key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER);
+                && ((Dialog) field("webActionsDialog")).getWindow().getDecorView().hasWindowFocus());
+            key(KeyEvent.KEYCODE_DPAD_RIGHT); key(KeyEvent.KEYCODE_DPAD_CENTER);
             await("Source picker receives focus", () -> field("playerSourceDialog") != null
-                && ((AlertDialog) field("playerSourceDialog")).getWindow().getDecorView().hasWindowFocus());
+                && ((Dialog) field("playerSourceDialog")).getWindow().getDecorView().hasWindowFocus());
             capture("darkflix-source-modes");
-            key(KeyEvent.KEYCODE_DPAD_UP); key(KeyEvent.KEYCODE_DPAD_CENTER);
-            await("Remote selection explicitly switches Rift Web to Native", () -> (Integer) field("currentSourceIndex") == 1 && (Boolean) field("nativeOnlySource"));
+            key(KeyEvent.KEYCODE_DPAD_LEFT); key(KeyEvent.KEYCODE_DPAD_CENTER);
+            await("Remote selection switches Rift Web to Bolt Web", () -> (Integer) field("currentSourceIndex") == 3 && (Boolean) field("providerInput"));
             main(() -> {
-                assertFalse((Boolean) field("providerInput"));
-                if (resolverSupported()) assertNotNull(field("streamDiscovery"));
-                else assertTrue(((android.widget.TextView) field("playerStatus")).getText().toString().contains("No usable native stream"));
+                assertFalse((Boolean) field("nativeOnlySource"));
+                assertNull(field("streamDiscovery"));
+                assertNull(field("nativePlayer"));
             });
         } finally { main(() -> invoke("closePlayer")); }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
@@ -157,8 +158,8 @@ public final class PlaybackModeTest {
     }
 
     @Test public void choicesHaveStableProviderAndModeIds() {
-        assertEquals("Rift - Web", PlaybackChoice.label(PlaybackChoice.DEFAULT));
-        assertArrayEquals(new int[]{0,3,1,4,2,5}, PlaybackChoice.displayOrder());
+        assertEquals("Bolt - Web", PlaybackChoice.label(PlaybackChoice.DEFAULT));
+        assertArrayEquals(new int[]{3,4,5}, PlaybackChoice.displayOrder());
         for (int provider = 0; provider < 3; provider++) {
             assertTrue(PlaybackChoice.nativeMode(provider)); assertFalse(PlaybackChoice.nativeMode(provider + 3));
             assertEquals(provider, PlaybackChoice.provider(provider + 3));
@@ -206,7 +207,7 @@ public final class PlaybackModeTest {
                 await("Provider iframe receives real D-pad and OK input", () -> input.keys.get() > keys && input.clicks.get() > clicks);
                 key(KeyEvent.KEYCODE_MENU);
                 await("Menu opens web actions without closing the video", () -> field("webActionsDialog") != null
-                    && ((AlertDialog) field("webActionsDialog")).getWindow().getDecorView().hasWindowFocus());
+                    && ((Dialog) field("webActionsDialog")).getWindow().getDecorView().hasWindowFocus());
                 key(KeyEvent.KEYCODE_BACK);
                 await("Back dismisses actions and restores provider input", () -> field("webActionsDialog") == null
                     && (Boolean) field("playerOpen") && ((WebView) field("player")).hasFocus());

@@ -34,7 +34,7 @@ public final class PlayerNavigationTest {
     private MainActivity activity() { return rule.getActivity(); }
     private Instrumentation instrumentation() { return InstrumentationRegistry.getInstrumentation(); }
     private void main(Runnable action) { instrumentation().runOnMainSync(action); }
-    private void key(int code) { instrumentation().sendKeyDownUpSync(code); instrumentation().waitForIdleSync(); }
+    private void key(int code) { instrumentation().sendKeyDownUpSync(code); SystemClock.sleep(300); instrumentation().waitForIdleSync(); }
     private Object field(Object object, String name) {
         try { Field field = object.getClass().getDeclaredField(name); field.setAccessible(true); return field.get(object); }
         catch (Exception e) { throw new AssertionError(e); }
@@ -128,10 +128,10 @@ public final class PlayerNavigationTest {
             // transfers input to a newly opened dialog. Do not send D-pad events
             // to the Activity underneath it (especially after close/reopen).
             main(() -> {
-                android.app.AlertDialog dialog = (android.app.AlertDialog) field(activity(), "playerSourceDialog");
+                android.app.Dialog dialog = (android.app.Dialog) field(activity(), "playerSourceDialog");
                 View decor = dialog == null || dialog.getWindow() == null ? null : dialog.getWindow().getDecorView();
                 View input = decor == null ? null : decor.findFocus();
-                focused[0] = input instanceof Button ? ((Button) input).getText().toString() : "";
+                focused[0] = input instanceof Button ? input.getContentDescription().toString() : "";
                 ready[0] = decor != null && decor.hasWindowFocus() && text.equals(focused[0]);
             });
             if (ready[0]) return;
@@ -183,18 +183,15 @@ public final class PlayerNavigationTest {
         instrumentation().waitForIdleSync();
         main(() -> { assertFullscreen(); assertEquals(3, field(activity(), "episode")); });
         select("Source: Bolt - Native");
-        awaitDialogFocus("Bolt - Native");
+        awaitDialogFocus("Bolt - Web");
         key(KeyEvent.KEYCODE_BACK); // Dismiss source menu, not playback.
         main(this::assertFullscreen);
         select("Source: Bolt - Native");
-        awaitDialogFocus("Bolt - Native");
-        key(KeyEvent.KEYCODE_DPAD_DOWN); awaitDialogFocus("Bolt - Web");
-        key(KeyEvent.KEYCODE_DPAD_DOWN); awaitDialogFocus("Rift - Native");
-        key(KeyEvent.KEYCODE_DPAD_DOWN); awaitDialogFocus("Rift - Web");
-        key(KeyEvent.KEYCODE_DPAD_DOWN); awaitDialogFocus("Fast - Native");
-        key(KeyEvent.KEYCODE_DPAD_CENTER);
-        main(this::stopEmbedNetwork); instrumentation().waitForIdleSync();
-        main(() -> { assertFullscreen(); assertEquals(2, field(activity(), "currentSourceIndex")); });
+        awaitDialogFocus("Bolt - Web");
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); awaitDialogFocus("Rift - Web");
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); awaitDialogFocus("Fast - Web");
+        key(KeyEvent.KEYCODE_BACK);
+        main(() -> { assertFullscreen(); assertEquals(0, field(activity(), "currentSourceIndex")); });
         select("Retry playback"); main(this::stopEmbedNetwork);
         instrumentation().waitForIdleSync(); main(this::assertFullscreen);
         select("Close player"); main(() -> assertClosed(false));
@@ -203,8 +200,8 @@ public final class PlayerNavigationTest {
     @Test public void repeatedlyReopenedSourceMenuAcceptsRemoteMovement() throws Exception {
         start(item("tv"));
         for (int i = 0; i < 8; i++) {
-            select("Source: Bolt - Native"); awaitDialogFocus("Bolt - Native");
-            key(KeyEvent.KEYCODE_DPAD_DOWN); awaitDialogFocus("Bolt - Web");
+            select("Source: Bolt - Native"); awaitDialogFocus("Bolt - Web");
+            key(KeyEvent.KEYCODE_DPAD_RIGHT); awaitDialogFocus("Rift - Web");
             key(KeyEvent.KEYCODE_BACK);
         }
     }

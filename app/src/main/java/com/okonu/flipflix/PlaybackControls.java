@@ -1,7 +1,6 @@
 package com.okonu.flipflix;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -35,7 +34,7 @@ final class PlaybackControls extends LinearLayout {
     private TextView restart;
     private final ImageButton play, mute, source, resize, rewind, forward;
     private final SeekAccelerator seeking = new SeekAccelerator();
-    private AlertDialog settingsDialog;
+    private AppMenu settingsDialog;
     private boolean active, menuOpen, scrubbing;
     private int wakeKey = -1, lastButton;
     private final Runnable hide = this::hideControls;
@@ -185,7 +184,7 @@ final class PlaybackControls extends LinearLayout {
     void activate() { active = true; show(true); }
     void deactivate() {
         active = false; seeking.reset(); handler.removeCallbacksAndMessages(null); setVisibility(GONE);
-        if (settingsDialog != null) { settingsDialog.dismiss(); settingsDialog = null; }
+        if (settingsDialog != null) { settingsDialog.dismissImmediately(); settingsDialog = null; }
     }
     void suspendForMenu() { seeking.reset(); menuOpen = true; handler.removeCallbacks(hide); }
     void resumeFromMenu() { menuOpen = false; if (active) show(false); }
@@ -251,25 +250,18 @@ final class PlaybackControls extends LinearLayout {
     private void options(boolean quality) {
         PlaybackBackend owner = backend.get();
         PlaybackBackend.State s = state();
-        List<PlaybackBackend.Option> choices = quality ? s.qualities : s.subtitles;
-        suspendForMenu();
-        AlertDialog.Builder builder = AppStyle.modal(activity, quality ? "Video quality" : "Subtitles");
+        List<PlaybackBackend.Option> choices = new ArrayList<>(quality ? s.qualities : s.subtitles);
+        String title = quality ? "Video quality" : "Subtitles";
         if (choices.size() <= 1) {
-            builder.setMessage(quality ? (!s.qualityMessage.isEmpty() ? s.qualityMessage
+            showSettingsMessage(title, quality ? (!s.qualityMessage.isEmpty() ? s.qualityMessage
                 : "Manual video quality choices are not available from this player for the current stream.")
-                : "This source has not supplied selectable subtitles for this video.").setPositiveButton("OK", null);
+                : "This source has not supplied selectable subtitles for this video.");
         } else {
             String[] labels = new String[choices.size()]; int checked = -1;
             for (int i = 0; i < choices.size(); i++) { labels[i] = choices.get(i).label; if (choices.get(i).selected) checked = i; }
-            builder.setSingleChoiceItems(labels, checked, (dialog, index) -> {
-                sendOption(quality ? "quality" : "subtitle", choices.get(index), owner, s.optionsOwner); dialog.dismiss();
-            });
+            showSettingsDialog(AppMenu.choices(activity, title, "Choose an option supplied by this source", labels, checked,
+                quality ? "quality" : "subtitles", index -> sendOption(quality ? "quality" : "subtitle", choices.get(index), owner, s.optionsOwner)));
         }
-        AlertDialog dialog = builder.create();
-        settingsDialog = dialog;
-        dialog.setOnDismissListener(d -> resumeFromMenu());
-        dialog.show();
-        AppStyle.dialog(dialog, 460, -2);
     }
 
     private static String settingLabel(String key) {
@@ -292,34 +284,27 @@ final class PlaybackControls extends LinearLayout {
     private void settings() {
         List<String> keys = new ArrayList<>(state().settings.keySet());
         if (state().providerControls) keys.add("player");
-        suspendForMenu();
-        AlertDialog.Builder builder = AppStyle.modal(activity, "Playback settings");
-        if (keys.isEmpty()) builder.setMessage("No additional settings are available from the current player yet.").setPositiveButton("OK", null);
+        if (keys.isEmpty()) showSettingsMessage("Playback settings", "No additional settings are available from the current player yet.");
         else {
-            String[] labels = new String[keys.size()];
-            for (int i = 0; i < keys.size(); i++) labels[i] = settingLabel(keys.get(i));
-            builder.setItems(labels, (dialog, index) -> {
-                String key = keys.get(index); dialog.dismiss();
-                if (key.equals("player") || key.equals("cast")) send(key, "");
-                else settingChoices(key);
-            });
+            List<AppMenu.Action> actions = new ArrayList<>();
+            for (String key : keys) actions.add(new AppMenu.Action(settingLabel(key), AppStyle.iconFor(settingLabel(key)), () -> {
+                if (key.equals("player") || key.equals("cast")) send(key, ""); else settingChoices(key);
+            }));
+            showSettingsDialog(new AppMenu(activity, "Playback settings", "Options available from this source", actions, 0, true));
         }
-        showSettingsDialog(builder.create());
     }
     private void settingChoices(String key) {
         PlaybackBackend owner = backend.get();
         PlaybackBackend.State snapshot = state();
         List<PlaybackBackend.Option> current = snapshot.settings.get(key);
         List<PlaybackBackend.Option> choices = current == null ? new ArrayList<>() : new ArrayList<>(current);
-        suspendForMenu();
-        AlertDialog.Builder builder = AppStyle.modal(activity, settingLabel(key));
-        if (choices.isEmpty()) builder.setMessage("No choices are available on the current source.").setPositiveButton("OK", null);
+        if (choices.isEmpty()) showSettingsMessage(settingLabel(key), "No choices are available on the current source.");
         else {
             String[] labels = new String[choices.size()]; int checked = -1;
             for (int i = 0; i < labels.length; i++) { labels[i] = choices.get(i).label; if (choices.get(i).selected) checked = i; }
-            builder.setSingleChoiceItems(labels, checked, (dialog, index) -> { sendOption(key, choices.get(index), owner, snapshot.optionsOwner); dialog.dismiss(); });
+            showSettingsDialog(AppMenu.choices(activity, settingLabel(key), "Choose an option supplied by this source", labels, checked,
+                AppStyle.iconFor(settingLabel(key)), index -> sendOption(key, choices.get(index), owner, snapshot.optionsOwner)));
         }
-        showSettingsDialog(builder.create());
     }
     private void sendOption(String key, PlaybackBackend.Option selected, PlaybackBackend owner, Object optionsOwner) {
         PlaybackBackend.State current = state();
@@ -330,10 +315,16 @@ final class PlaybackControls extends LinearLayout {
         }
         Toast.makeText(activity, "The source changed these options. Reopen the menu for the current choices.", Toast.LENGTH_SHORT).show();
     }
-    private void showSettingsDialog(AlertDialog dialog) {
+    private void showSettingsMessage(String title, String message) {
+        List<AppMenu.Action> actions = new ArrayList<>();
+        actions.add(new AppMenu.Action("OK", "check", () -> {}));
+        showSettingsDialog(new AppMenu(activity, title, message, actions, 0, true));
+    }
+    private void showSettingsDialog(AppMenu dialog) {
+        suspendForMenu();
         settingsDialog = dialog;
         dialog.setOnDismissListener(d -> { if (settingsDialog == dialog) { settingsDialog = null; resumeFromMenu(); } });
-        dialog.show(); AppStyle.dialog(dialog, 500, -2);
+        dialog.show();
     }
 
     boolean handleKey(KeyEvent event) {

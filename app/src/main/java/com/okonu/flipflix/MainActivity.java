@@ -83,8 +83,9 @@ public final class MainActivity extends Activity {
     private SportsEmbedCompat sportsCompat;
     private BoltPlayback boltPlayer;
     private RiftPlayback riftPlayer;
-    private AlertDialog playerSourceDialog;
-    private AlertDialog webActionsDialog;
+    private AppMenu playerSourceDialog;
+    private AppMenu webActionsDialog;
+    private final PlaybackStartup playbackStartup = new PlaybackStartup();
     private boolean providerInput;
     private int providerReturnKey = -1;
     private TextView playerStatus;
@@ -364,21 +365,20 @@ public final class MainActivity extends Activity {
         menu.set(1, "Movies - browse & filter"); menu.set(2, "TV Shows - browse & filter"); menu.add("App updates");
         String[] labels = menu.toArray(new String[0]);
         View restore = getCurrentFocus();
-        AlertDialog dialog = AppStyle.modal(this, "Browse")
-            .setItems(labels, (d, index) -> {
+        List<AppMenu.Action> actions = new ArrayList<>();
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            actions.add(new AppMenu.Action(labels[i], AppStyle.iconFor(labels[i]), () -> {
                 if (index < destinations.length) openSection(destinations[index]);
                 else ui.post(() -> { if (updater != null) updater.showStatus(); });
-            }).setNegativeButton("Cancel", null).create();
+            }));
+        }
+        int selectedIndex = java.util.Arrays.asList(destinations).indexOf(section);
+        AppMenu dialog = new AppMenu(this, "Browse", "Choose where to explore", actions, Math.max(0, selectedIndex), true);
         dialog.setOnDismissListener(d -> {
             if (restore != null && restore.isAttachedToWindow() && restore.isShown()) restore.requestFocus();
         });
-        dialog.show(); AppStyle.dialog(dialog, 440, -2);
-        dialog.getListView().requestFocus();
-        int selectedIndex = java.util.Arrays.asList(destinations).indexOf(section);
-        // Keep earlier destinations visible in the longer service menu. Placing
-        // the current item at the very top makes the first Up press only scroll.
-        int index = Math.max(0, selectedIndex);
-        dialog.getListView().setSelectionFromTop(index, dp(53 * Math.min(index, 2)));
+        dialog.show();
     }
 
     private boolean enterRail() {
@@ -857,18 +857,14 @@ public final class MainActivity extends Activity {
         List<CatalogFilters.Option> choices = filters.options(field);
         String[] labels = new String[choices.size()];
         for (int i = 0; i < choices.size(); i++) labels[i] = choices.get(i).label;
-        AlertDialog dialog = AppStyle.modal(this, CatalogFilters.TITLES[field] + (field == CatalogFilters.YEAR && section.equals("TV Shows") ? " (first aired)" : ""))
-            .setSingleChoiceItems(labels, filters.selectedIndex(field), (d, index) -> {
+        String title = CatalogFilters.TITLES[field] + (field == CatalogFilters.YEAR && section.equals("TV Shows") ? " (first aired)" : "");
+        AppMenu dialog = AppMenu.choices(this, title, section, labels, filters.selectedIndex(field), AppStyle.iconFor(title), index -> {
                 if (activeFilters == filters && filters.select(field, choices.get(index).value)) applyCatalogFilters();
-                d.dismiss();
-            }).setNegativeButton("Cancel", null).create();
+            });
         dialog.setOnDismissListener(d -> {
             if (activeFilters == filters && !filterButtons.isEmpty()) focusTile(filterButtons.get(field));
         });
         dialog.show();
-        AppStyle.dialog(dialog, 460, 420);
-        dialog.getListView().requestFocus();
-        dialog.getListView().setSelection(filters.selectedIndex(field));
     }
 
     private void applyCatalogFilters() {
@@ -1147,12 +1143,25 @@ public final class MainActivity extends Activity {
 
     private void startDefaultPlayback(Item item, int s, int e) {
         showPlayer(item, s, e, PlaybackChoice.DEFAULT);
+        playbackStartup.begin();
     }
 
     private void showSourceChooser(Item item, int s, int e, boolean playing) {
+        playbackStartup.cancel(); // An explicit choice always wins over automatic startup.
         if (playing && playerOverlay != null) playerOverlay.suspendForMenu();
         String[] names = sourceNames(item);
-        AlertDialog dialog = new AlertDialog.Builder(this).create();
+        List<AppMenu.Action> actions = new ArrayList<>();
+        int active = playing ? currentSourceIndex : PlaybackChoice.DEFAULT;
+        int initial = 0;
+        int[] order = item.kind.equals("sport") ? new int[]{0} : PlaybackChoice.displayOrder();
+        for (int id : order) {
+            if (id == active) initial = actions.size();
+            actions.add(new AppMenu.Action(names[id], "web", () -> {
+                if (playing) loadSource(item, id, s, e);
+                else showPlayer(item, s, e, id);
+            }));
+        }
+        AppMenu dialog = new AppMenu(this, "Change source", item.title + "  /  Your saved progress is kept", actions, initial, true);
         if (playing) playerSourceDialog = dialog;
         dialog.setOnDismissListener(d -> {
             if (playerSourceDialog == dialog) playerSourceDialog = null;
@@ -1161,33 +1170,7 @@ public final class MainActivity extends Activity {
                 else if (playerOverlay != null) playerOverlay.resumeFromMenu();
             }
         });
-        LinearLayout panel = column();
-        panel.setPadding(dp(24), dp(24), dp(24), dp(24));
-        panel.addView(AppStyle.heading(this, "Choose source and player"));
-        gap(panel, 8);
-        panel.addView(text("Native uses Darkflix controls. Web uses the provider's player.", 14, MUTED, false));
-        gap(panel, 12);
-        int active = playing ? currentSourceIndex : 0;
-        Button initial = null;
-        int[] order = item.kind.equals("sport") ? new int[]{0} : PlaybackChoice.displayOrder();
-        for (int id : order) {
-            final int source = id;
-            Button choice = button(names[source], () -> {
-                dialog.dismiss();
-                if (playing) loadSource(item, source, s, e);
-                else showPlayer(item, s, e, source);
-            });
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(48));
-            p.topMargin = dp(8);
-            panel.addView(choice, p);
-            if (source == active) initial = choice;
-        }
-        ScrollView choices = new ScrollView(this);
-        choices.addView(panel);
-        dialog.setView(choices, 0, 0, 0, 0);
         dialog.show();
-        AppStyle.dialog(dialog, 490, 480);
-        if (initial != null) initial.requestFocus();
     }
 
     private String[] sourceNames(Item item) {
@@ -1215,6 +1198,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showPlayerAtPosition(Item item, int s, int e, int source, long position) {
+        playbackStartup.cancel();
         clearPlaybackFeedback();
         finishRecovery();
         initialPlaybackPosition = position;
@@ -1307,7 +1291,8 @@ public final class MainActivity extends Activity {
             }
             @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                 if (view != player) { view.destroy(); return true; }
-                finishRecovery(); clearCustomVideoView(); releaseNativePlayer(); releaseRiftPlayer(); releaseBoltPlayer();
+                if (recovery != null) { initialPlaybackPosition = recovery.handoff(); recovery = null; }
+                clearCustomVideoView(); releaseNativePlayer(); releaseRiftPlayer(); releaseBoltPlayer();
                 playerScreen.removeView(view); player = null; embeddedPlayer = null; view.destroy();
                 if (playbackFeedback == null) {
                     playbackFeedback = new PlaybackFeedback(MainActivity.this, item.title, sourceNames(item)[currentSourceIndex],
@@ -1561,43 +1546,26 @@ public final class MainActivity extends Activity {
 
     private void showWebActions() {
         if (!playerOpen || !providerInput || webActionsDialog != null || playerSourceDialog != null) return;
+        playbackStartup.cancel();
         final Item item = selected;
         final int source = currentSourceIndex, s = season, e = episode;
-        AlertDialog dialog = new AlertDialog.Builder(this).create();
-        webActionsDialog = dialog;
-        LinearLayout panel = column();
-        panel.setPadding(dp(24), dp(20), dp(24), dp(20));
-        panel.addView(AppStyle.heading(this, sourceNames(item)[source]));
-        gap(panel, 6);
-        TextView title = text(item.title, 14, MUTED, false); title.setMaxLines(1); title.setEllipsize(TextUtils.TruncateAt.END); panel.addView(title);
-        gap(panel, 8);
-        List<String> labels = new ArrayList<>();
-        List<Runnable> actions = new ArrayList<>();
-        labels.add("Return to web player"); actions.add(this::focusVideo);
-        labels.add("Change source / player"); actions.add(() -> choosePlayerSource(item));
-        labels.add("Retry playback"); actions.add(this::retryPlayback);
-        labels.add("Start from beginning"); actions.add(() -> { if (recovery != null) recovery.startOver(); });
+        List<AppMenu.Action> actions = new ArrayList<>();
+        actions.add(new AppMenu.Action("Return to web player", "play", this::focusVideo));
+        actions.add(new AppMenu.Action("Change source", "source", () -> choosePlayerSource(item)));
+        actions.add(new AppMenu.Action("Retry playback", "retry", this::retryPlayback));
+        actions.add(new AppMenu.Action("Start from beginning", "history", () -> { if (recovery != null) recovery.startOver(); }));
         if (item.kind.equals("tv")) {
-            if (e > 1) { labels.add("Previous episode"); actions.add(() -> showPlayer(item, s, e - 1, source)); }
-            labels.add("Next episode"); actions.add(() -> showPlayer(item, s, e + 1, source));
+            if (e > 1) actions.add(new AppMenu.Action("Previous episode", "previous", () -> showPlayer(item, s, e - 1, source)));
+            actions.add(new AppMenu.Action("Next episode", "next", () -> showPlayer(item, s, e + 1, source)));
         }
-        labels.add("Close playback"); actions.add(this::closePlayer);
-        Button initial = null;
-        for (int i = 0; i < labels.size(); i++) {
-            Runnable action = actions.get(i);
-            Button choice = button(labels.get(i), () -> { dialog.dismiss(); action.run(); });
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(48)); p.topMargin = dp(6);
-            panel.addView(choice, p);
-            if (initial == null) initial = choice;
-        }
-        ScrollView scroll = new ScrollView(this); scroll.addView(panel);
-        dialog.setView(scroll, 0, 0, 0, 0);
+        actions.add(new AppMenu.Action("Close playback", "close", this::closePlayer));
+        AppMenu dialog = new AppMenu(this, sourceNames(item)[source], item.title, actions, 0);
+        webActionsDialog = dialog;
         dialog.setOnDismissListener(d -> {
             if (webActionsDialog == dialog) webActionsDialog = null;
             if (playerOpen && providerInput && playerSourceDialog == null) focusVideo();
         });
-        dialog.show(); AppStyle.dialog(dialog, 460, -2);
-        if (initial != null) initial.requestFocus();
+        dialog.show();
     }
 
     private void releaseRiftPlayer() {
@@ -1667,9 +1635,10 @@ public final class MainActivity extends Activity {
 
     private void closePlayer() {
         if (!playerOpen) return;
+        playbackStartup.cancel();
         playerOpen = false;
-        if (webActionsDialog != null) webActionsDialog.dismiss();
-        if (playerSourceDialog != null) playerSourceDialog.dismiss();
+        if (webActionsDialog != null) webActionsDialog.dismissImmediately();
+        if (playerSourceDialog != null) playerSourceDialog.dismissImmediately();
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (section.equals("History")) openSection(section);
         else if (selected != null && !selected.kind.equals("sport")) showDetail(selected);
@@ -1709,6 +1678,7 @@ public final class MainActivity extends Activity {
         if (error != 0) {
             showWebFailure("This video couldn't play", "The source reported a video error. Retry or choose a different source for this title.", "WEB-MEDIA-" + error, false);
         } else if (state.available) {
+            playbackStartup.observe(state);
             if (webStartupDeadline != null) { ui.removeCallbacks(webStartupDeadline); webStartupDeadline = null; }
             boolean hadFocus = playbackFeedback.hasFocus(); playbackFeedback.hide();
             if (player != null) player.setVisibility(View.VISIBLE);
@@ -1730,6 +1700,12 @@ public final class MainActivity extends Activity {
     }
     private void showWebFailure(String title, String message, String code, boolean canWait) {
         if (playbackFeedback == null || !playerOpen || playbackFeedback.failed()) return;
+        int fallback = playbackStartup.fallback(currentSourceIndex);
+        if (fallback >= 0) {
+            android.widget.Toast.makeText(this, "Bolt did not respond. Trying Rift Web...", android.widget.Toast.LENGTH_LONG).show();
+            loadSource(selected, fallback, season, episode);
+            return;
+        }
         if (webStartupDeadline != null) { ui.removeCallbacks(webStartupDeadline); webStartupDeadline = null; }
         clearCustomVideoView();
         if (playerOverlay != null) playerOverlay.deactivate();
@@ -1956,8 +1932,9 @@ public final class MainActivity extends Activity {
         releaseTrailerPreview();
         releaseDiscovery();
         playerOpen = false;
-        if (webActionsDialog != null) webActionsDialog.dismiss();
-        if (playerSourceDialog != null) playerSourceDialog.dismiss();
+        playbackStartup.cancel();
+        if (webActionsDialog != null) webActionsDialog.dismissImmediately();
+        if (playerSourceDialog != null) playerSourceDialog.dismissImmediately();
         sourceRequest++;
         if (playerOverlay != null) playerOverlay.deactivate();
         clearCustomVideoView();

@@ -10,8 +10,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
-import android.widget.ListAdapter;
-import android.widget.BaseAdapter;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Gravity;
@@ -49,14 +47,6 @@ final class AppStyle {
         dialog.getWindow().setLayout(Math.min(dp(c, width), c.getResources().getDisplayMetrics().widthPixels - dp(c, 64)),
             height < 0 ? height : Math.min(dp(c, height), c.getResources().getDisplayMetrics().heightPixels - dp(c, 40)));
         decorate(dialog.getWindow().getDecorView());
-        if (dialog.getListView() != null && !(dialog.getListView().getAdapter() instanceof MenuAdapter)) {
-            android.widget.ListView list = dialog.getListView(); int checked = list.getCheckedItemPosition();
-            list.setDivider(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)); list.setDividerHeight(dp(c, 5));
-            list.setPadding(dp(c, 16), dp(c, 8), dp(c, 16), dp(c, 12)); list.setClipToPadding(false);
-            list.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-            list.setAdapter(new MenuAdapter(list.getAdapter()));
-            if (checked >= 0) { list.setItemChecked(checked, true); list.setSelection(checked); }
-        }
     }
     static AlertDialog.Builder modal(Context context, String title) {
         TextView heading = heading(context, title);
@@ -117,19 +107,6 @@ final class AppStyle {
             TextView message = (TextView) view; message.setTextColor(TEXT); message.setTextSize(16); message.setLineSpacing(dp(view.getContext(), 3), 1);
         }
         if (view instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) decorate(((ViewGroup) view).getChildAt(i));
-    }
-    private static final class MenuAdapter extends BaseAdapter {
-        final ListAdapter delegate;
-        MenuAdapter(ListAdapter delegate) { this.delegate = delegate; }
-        public int getCount() { return delegate.getCount(); }
-        public Object getItem(int p) { return delegate.getItem(p); }
-        public long getItemId(int p) { return delegate.getItemId(p); }
-        public boolean isEnabled(int p) { return delegate.isEnabled(p); }
-        public View getView(int p, View recycled, ViewGroup parent) {
-            View view = delegate.getView(p, recycled, parent);
-            if (view instanceof TextView) menuRow((TextView) view, iconFor(((TextView) view).getText().toString()));
-            return view;
-        }
     }
     static void profile(Activity activity) {
         SharedPreferences prefs = activity.getSharedPreferences("discovery", 0);
