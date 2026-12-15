@@ -1393,12 +1393,18 @@ public final class MainActivity extends Activity {
         // Capture and persist once, before releasing the outgoing provider.
         long resumePosition = recovery == null ? initialPlaybackPosition : recovery.handoff();
         recovery = null; initialPlaybackPosition = -1;
-        if (player == null) { showPlayerAtPosition(item, s, e, source, resumePosition); return; }
+        if (player == null) {
+            boolean automatic = playbackStartup.automatic();
+            showPlayerAtPosition(item, s, e, source, resumePosition);
+            if (automatic) playbackStartup.restoreAutomatic();
+            return;
+        }
         clearPlaybackFeedback();
         clearCustomVideoView();
         currentSourceIndex = source;
         nativeOnlySource = !item.kind.equals("sport") && PlaybackChoice.nativeMode(source);
         int request = ++sourceRequest;
+        playbackStartup.newAttempt();
         installPlayerClient(player, item, request);
         closeStreamDiscovery();
         if (playerOverlay != null) playerOverlay.sourceName(sourceNames(item)[source]);
@@ -1410,7 +1416,10 @@ public final class MainActivity extends Activity {
             if (providerInput) playerOverlay.deactivate();
             else playerOverlay.activate();
         }
-        if (embeddedPlayer != null) embeddedPlayer.reset();
+        if (embeddedPlayer != null) {
+            embeddedPlayer.reset();
+            embeddedPlayer.sourceDocument(sourceUrl(item, source, s, e));
+        }
         if (!nativeOnlySource) {
             playbackFeedback = new PlaybackFeedback(this, item.title, sourceNames(item)[source], this::retryPlayback,
                 () -> choosePlayerSource(item), this::closePlayer, () -> {
@@ -1421,10 +1430,10 @@ public final class MainActivity extends Activity {
             webStartupDeadline = () -> {
                 if (playerOpen && request == sourceRequest && !nativeOnlySource && playbackFeedback != null) {
                     PlaybackBackend b = playbackBackend();
-                    if (b == null || !b.state().available) showWebFailure("Still waiting for this source", "The provider hasn't confirmed playback. Return to its player if the video is working or a prompt needs attention. Otherwise, retry or choose another source.", "WEB-TIMEOUT", true);
+                    if (!webPlaybackConfirmed(b == null ? null : b.state())) showWebFailure("Still waiting for this source", "The provider hasn't confirmed playback. Return to its player if the video is working or a prompt needs attention. Otherwise, retry or choose another source.", "WEB-TIMEOUT", true);
                 }
             };
-            ui.postDelayed(webStartupDeadline, 45000);
+            ui.postDelayed(webStartupDeadline, webStartupTimeout());
             if (embeddedPlayer != null) embeddedPlayer.onStateChanged = () -> webPlaybackChanged(request);
         }
         // The next provider load replaces this document. Do not race a separate
@@ -1670,8 +1679,16 @@ public final class MainActivity extends Activity {
     }
 
     private void retryPlayback() {
-        long position = recovery == null ? -1 : recovery.restartPosition();
-        showPlayerAtPosition(selected, season, episode, currentSourceIndex, position);
+        long position = recovery == null ? initialPlaybackPosition : recovery.restartPosition();
+        boolean retryAll = playbackStartup.exhausted();
+        showPlayerAtPosition(selected, season, episode, retryAll ? PlaybackChoice.DEFAULT : currentSourceIndex, position);
+        if (retryAll) playbackStartup.begin();
+    }
+    private long webStartupTimeout() { return selected != null && selected.kind.equals("sport") ? 45000 : PlaybackStartup.TIMEOUT_MS; }
+    private boolean webPlaybackConfirmed(PlaybackBackend.State state) {
+        if (selected != null && selected.kind.equals("sport")) return state != null && state.available;
+        PlaybackBackend.State dom = embeddedPlayer == null ? null : embeddedPlayer.state();
+        return playbackStartup.observe(dom != null && dom.playbackStarted ? dom : state);
     }
     private void clearPlaybackFeedback() {
         if (webStartupDeadline != null) { ui.removeCallbacks(webStartupDeadline); webStartupDeadline = null; }
@@ -1685,8 +1702,7 @@ public final class MainActivity extends Activity {
         int error = embeddedPlayer != null && embeddedPlayer.state().error != 0 ? embeddedPlayer.state().error : state.error;
         if (error != 0) {
             showWebFailure("This video couldn't play", "The source reported a video error. Retry or choose a different source for this title.", "WEB-MEDIA-" + error, false);
-        } else if (state.available) {
-            playbackStartup.observe(state);
+        } else if (webPlaybackConfirmed(state)) {
             if (webStartupDeadline != null) { ui.removeCallbacks(webStartupDeadline); webStartupDeadline = null; }
             boolean hadFocus = playbackFeedback.hasFocus(); playbackFeedback.hide();
             if (player != null) player.setVisibility(View.VISIBLE);
@@ -1710,11 +1726,19 @@ public final class MainActivity extends Activity {
         if (playbackFeedback == null || !playerOpen || playbackFeedback.failed()) return;
         int fallback = playbackStartup.fallback(currentSourceIndex);
         if (fallback >= 0) {
-            android.widget.Toast.makeText(this, "Bolt did not respond. Trying Rift Web...", android.widget.Toast.LENGTH_LONG).show();
             loadSource(selected, fallback, season, episode);
             return;
         }
         if (webStartupDeadline != null) { ui.removeCallbacks(webStartupDeadline); webStartupDeadline = null; }
+        if (playbackStartup.exhausted()) {
+            title = "This title is unavailable";
+            message = "Bolt, Rift, and Fast could not start this video. Try again later or choose a source manually.";
+            code = "WEB-SOURCES-UNAVAILABLE";
+            canWait = false;
+            if (player != null) { player.stopLoading(); player.loadUrl("about:blank"); }
+            if (embeddedPlayer != null) { embeddedPlayer.reset(); embeddedPlayer.onStateChanged = null; }
+            releaseRiftPlayer(); releaseBoltPlayer();
+        }
         clearCustomVideoView();
         if (playerOverlay != null) playerOverlay.deactivate();
         if (playerStatus != null) playerStatus.setVisibility(View.GONE);
@@ -1976,7 +2000,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         foreground = true;
-        if (webStartupDeadline != null) { ui.removeCallbacks(webStartupDeadline); ui.postDelayed(webStartupDeadline, 45000); }
+        if (webStartupDeadline != null) { ui.removeCallbacks(webStartupDeadline); ui.postDelayed(webStartupDeadline, webStartupTimeout()); }
         if (section.equals("Home") && !detailOpen && !playerOpen && discovery != null
                 && discoveryExpired(android.os.SystemClock.elapsedRealtime())) openSection("Home");
         if (recovery != null) recovery.resume();

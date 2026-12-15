@@ -23,6 +23,8 @@ interface PlaybackBackend {
         // Optional provider-owned choices, refreshed atomically with each state event.
         final java.util.Map<String, List<Option>> settings = new java.util.LinkedHashMap<>();
         boolean providerControls, ended;
+        // Positive evidence from rendered/played media, not mere metadata readiness.
+        boolean playbackStarted;
         // Explain engine limitations separately from missing source tracks.
         String qualityMessage = "";
         Object optionsOwner;

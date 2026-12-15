@@ -152,7 +152,7 @@ public final class WebPlaybackFailureTest {
             assertNull(field("playbackFeedback"));
         });
     }
-    @Test public void defaultBoltTimeoutFallsBackOnceToRiftWithResumeAndStaleCallbacksIgnored() throws Exception {
+    @Test public void defaultTimeoutTriesBoltRiftFastThenUnavailableWithResumeAndStaleCallbacksIgnored() throws Exception {
         Object item = item();
         JSONObject catalog = new JSONObject().put("id", 45745).put("media_type", "movie").put("title", "Sintel");
         main(() -> {
@@ -171,8 +171,16 @@ public final class WebPlaybackFailureTest {
             oldDeadline.run(); fail(web, oldClient, "https://embed.vidrift.in/embed/movie/45745");
             assertFalse(((PlaybackFeedback) field("playbackFeedback")).failed());
             ((Runnable) field("webStartupDeadline")).run();
-            assertEquals(4, field("currentSourceIndex"));
-            assertNotNull(text((View) field("root"), "Still waiting for this source"));
+            assertEquals(5, field("currentSourceIndex")); web.stopLoading();
+            ((Runnable) field("webStartupDeadline")).run();
+            assertNotNull(text((View) field("root"), "This title is unavailable"));
+            assertNotNull(text((View) field("root"), "Retry"));
+            assertNotNull(text((View) field("root"), "Change source"));
+            assertNull(text((View) field("root"), "Return to player"));
+            assertNull(field("webStartupDeadline"));
+            assertEquals(120000, ((PlaybackRecovery) field("recovery")).restartPosition());
+            invoke("retryPlayback");
+            assertEquals(3, field("currentSourceIndex"));
             assertEquals(120000, ((PlaybackRecovery) field("recovery")).restartPosition());
             invoke("closePlayer");
             rule.getActivity().getSharedPreferences("watch_history", 0).edit().remove("movie:45745").commit();
@@ -205,6 +213,8 @@ public final class WebPlaybackFailureTest {
             assertNotNull(text((View) field("root"), "Change source"));
         });
         capture("darkflix-web-timeout");
+        await("Timeout recovery has remote focus", () -> rule.getActivity().hasWindowFocus()
+            && ((PlaybackFeedback) field("playbackFeedback")).hasFocus());
         key(KeyEvent.KEYCODE_DPAD_CENTER);
         main(() -> {
             assertNotSame(before[0], field("player"));
@@ -240,6 +250,8 @@ public final class WebPlaybackFailureTest {
             assertNull(field("player")); assertNull(field("webStartupDeadline")); assertNull(field("nativeDiscoveryDeadline"));
             assertNotNull(text((View) field("root"), "The web player closed"));
         });
+        await("Renderer failure recovery has remote focus", () -> rule.getActivity().hasWindowFocus()
+            && ((PlaybackFeedback) field("playbackFeedback")).hasFocus());
         key(KeyEvent.KEYCODE_DPAD_CENTER);
         main(() -> {
             assertNotNull(field("player")); assertNotSame(before[0], field("player"));
@@ -255,10 +267,146 @@ public final class WebPlaybackFailureTest {
             backend.state().error = 3; backend.onStateChanged.run();
             assertNotNull(text((View) field("root"), "This video couldn't play"));
             assertEquals(View.INVISIBLE, web.getVisibility());
-            backend.state().error = 0; backend.state().available = true; backend.onStateChanged.run();
+            backend.state().error = 0; backend.state().available = true; backend.state().playbackStarted = true; backend.onStateChanged.run();
             assertEquals(View.GONE, ((View) field("playbackFeedback")).getVisibility());
             assertEquals(View.VISIBLE, web.getVisibility()); assertNull(field("webStartupDeadline"));
             assertTrue((Boolean) field("providerInput")); invoke("closePlayer");
         });
+    }
+    @Test public void metadataOnlyCannotDisableDeadlineButPlaybackAndPauseDo() throws Exception {
+        Object item = item();
+        main(() -> {
+            invoke("startDefaultPlayback", item, 1, 1);
+            ((WebView) field("player")).stopLoading();
+            EmbeddedPlayback bridge = (EmbeddedPlayback) field("embeddedPlayer");
+            bridge.state().available = true; bridge.state().duration = 900000;
+            bridge.onStateChanged.run();
+            assertNotNull("Metadata-only startup keeps a deadline", field("webStartupDeadline"));
+            Runnable deadline = (Runnable) field("webStartupDeadline");
+            bridge.state().playbackStarted = true; bridge.state().paused = false;
+            bridge.onStateChanged.run();
+            assertNull(field("webStartupDeadline"));
+            bridge.state().paused = true; bridge.onStateChanged.run(); deadline.run();
+            assertEquals(3, field("currentSourceIndex"));
+            assertFalse(((PlaybackFeedback) field("playbackFeedback")).failed());
+            invoke("closePlayer");
+        });
+    }
+    @Test public void visibleBoltErrorAdvancesWithoutWaitingForDeadline() throws Exception {
+        Object item = item();
+        main(() -> {
+            invoke("startDefaultPlayback", item, 1, 1);
+            WebView web = (WebView) field("player"); web.stopLoading();
+            web.loadDataWithBaseURL("https://vidbolt.xyz/movie/45745", "<html><body><video></video>"
+                + "<div id='failure'></div><script>setTimeout(function(){document.getElementById('failure').textContent="
+                + "'No server could play this title right now.';},100)</script></body></html>", "text/html", "UTF-8", null);
+        });
+        await("Visible terminal provider error advances before the 15-second deadline", () -> (Integer) field("currentSourceIndex") == 4);
+        main(() -> {
+            WebView web = (WebView) field("player"); web.stopLoading();
+            ((Runnable) field("webStartupDeadline")).run();
+            assertEquals(5, field("currentSourceIndex")); web.stopLoading();
+            ((Runnable) field("webStartupDeadline")).run();
+            assertNotNull(text((View) field("root"), "This title is unavailable"));
+            invoke("closePlayer");
+        });
+    }
+    @Test public void rendererFailureDoesNotLoseRemainingAutomaticSources() throws Exception {
+        Object item = item();
+        main(() -> {
+            invoke("startDefaultPlayback", item, 1, 1);
+            WebView web = (WebView) field("player"); web.stopLoading();
+            web.getWebViewClient().onRenderProcessGone(web, new android.webkit.RenderProcessGoneDetail() {
+                @Override public boolean didCrash() { return true; }
+                @Override public int rendererPriorityAtExit() { return WebView.RENDERER_PRIORITY_IMPORTANT; }
+            });
+            assertEquals(4, field("currentSourceIndex"));
+            assertNotSame(web, field("player")); ((WebView) field("player")).stopLoading();
+            ((Runnable) field("webStartupDeadline")).run();
+            assertEquals(5, field("currentSourceIndex"));
+            invoke("closePlayer");
+        });
+    }
+    @Test public void hiddenErrorTextAndOldDocumentMessagesCannotSwitchSources() throws Exception {
+        Object item = item(); final String[] oldSession = new String[1];
+        main(() -> {
+            invoke("startDefaultPlayback", item, 1, 1);
+            WebView web = (WebView) field("player"); web.stopLoading();
+            try {
+                java.lang.reflect.Field token = EmbeddedPlayback.class.getDeclaredField("session"); token.setAccessible(true);
+                oldSession[0] = (String) token.get(field("embeddedPlayer"));
+            } catch (Exception e) { throw new AssertionError(e); }
+            String html = "<html><body><video id='v'></video>"
+                + "<div style='display:none'>No server could play this title right now.</div>"
+                + "<script>var unused='No server could play this title right now.';"
+                + "Object.defineProperties(document.getElementById('v'),{readyState:{value:1},duration:{value:900}});</script></body></html>";
+            web.loadDataWithBaseURL("https://vidbolt.xyz/movie/45745", html, "text/html", "UTF-8", null);
+        });
+        await("Metadata fixture reaches the bridge without false terminal failure", () -> ((EmbeddedPlayback) field("embeddedPlayer")).state().available);
+        main(() -> {
+            assertEquals(3, field("currentSourceIndex"));
+            ((Runnable) field("webStartupDeadline")).run();
+            assertEquals(4, field("currentSourceIndex"));
+            WebView web = (WebView) field("player"); web.stopLoading();
+            String oldMessage = "{session:" + JSONObject.quote(oldSession[0]) + ",available:true,playbackStarted:true,error:1001,"
+                + "documentUrl:'https://embed.vidrift.in/embed/movie/45745'}";
+            web.loadDataWithBaseURL("https://embed.vidrift.in/embed/movie/45745", "<html><body><video id='v'></video><script>"
+                + "Object.defineProperties(document.getElementById('v'),{readyState:{value:1},duration:{value:900}});"
+                + "FlipflixPlayback.postMessage(JSON.stringify(" + oldMessage + "));</script></body></html>", "text/html", "UTF-8", null);
+        });
+        await("Current document remains readable after stale report is rejected", () -> ((EmbeddedPlayback) field("embeddedPlayer")).state().available);
+        main(() -> {
+            assertEquals(4, field("currentSourceIndex"));
+            assertEquals(0, ((EmbeddedPlayback) field("embeddedPlayer")).state().error);
+            assertNotNull(field("webStartupDeadline"));
+            invoke("closePlayer");
+        });
+    }
+    @Test public void blankSourceAdvancesOnScheduledDeadlineAndExhaustionHasRecoveryActions() throws Exception {
+        Object item = item();
+        main(() -> {
+            invoke("startDefaultPlayback", item, 1, 1);
+            WebView web = (WebView) field("player"); web.stopLoading();
+            // A local blank document keeps this deadline check independent of network speed.
+            web.loadDataWithBaseURL("https://vidbolt.xyz/movie/45745", "<html><body></body></html>", "text/html", "UTF-8", null);
+        });
+        long until = SystemClock.uptimeMillis() + PlaybackStartup.TIMEOUT_MS + 4000;
+        java.util.concurrent.atomic.AtomicBoolean advanced = new java.util.concurrent.atomic.AtomicBoolean();
+        while (!advanced.get() && SystemClock.uptimeMillis() < until) {
+            main(() -> advanced.set((Integer) field("currentSourceIndex") != 3));
+            if (!advanced.get()) SystemClock.sleep(50);
+        }
+        assertTrue("Blank startup advances without the old45-second wait", advanced.get());
+        main(() -> {
+            assertEquals(4, field("currentSourceIndex"));
+            WebView web = (WebView) field("player"); web.stopLoading();
+            ((Runnable) field("webStartupDeadline")).run();
+            assertEquals(5, field("currentSourceIndex")); web.stopLoading();
+            ((Runnable) field("webStartupDeadline")).run();
+            assertNotNull(text((View) field("root"), "This title is unavailable"));
+            assertNotNull(text((View) field("root"), "Retry"));
+            assertNotNull(text((View) field("root"), "Change source"));
+            assertNotNull(text((View) field("root"), "Back"));
+        });
+        await("Terminal recovery is fully visible in the focused window", () -> {
+            PlaybackFeedback feedback = (PlaybackFeedback) field("playbackFeedback");
+            return rule.getActivity().hasWindowFocus() && feedback.isShown() && feedback.hasFocus()
+                && feedback.getAlpha() == 1f && feedback.getWidth() > 0 && feedback.getHeight() > 0;
+        });
+        java.util.concurrent.CountDownLatch drawn = new java.util.concurrent.CountDownLatch(1);
+        main(() -> {
+            View terminal = (View) field("playbackFeedback");
+            terminal.getViewTreeObserver().addOnDrawListener(new android.view.ViewTreeObserver.OnDrawListener() {
+                @Override public void onDraw() {
+                    drawn.countDown();
+                    terminal.post(() -> terminal.getViewTreeObserver().removeOnDrawListener(this));
+                }
+            });
+            terminal.invalidate();
+        });
+        assertTrue("Terminal recovery has drawn", drawn.await(3, java.util.concurrent.TimeUnit.SECONDS));
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        capture("darkflix-all-sources-unavailable");
+        main(() -> invoke("closePlayer"));
     }
 }

@@ -5,6 +5,7 @@ import android.net.Uri;
 import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
+import androidx.webkit.ScriptHandler;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
@@ -19,6 +20,10 @@ final class EmbeddedPlayback implements PlaybackBackend {
     private State latest = new State();
     private JavaScriptReplyProxy frame;
     private String script = "";
+    private String session = java.util.UUID.randomUUID().toString();
+    private Set<String> origins;
+    private ScriptHandler documentScript;
+    private Uri sourceDocument;
     Runnable onStateChanged;
     final boolean documentStart;
     private final boolean messaging;
@@ -37,7 +42,7 @@ final class EmbeddedPlayback implements PlaybackBackend {
             while ((count = input.read(buffer)) != -1) out.write(buffer, 0, count);
             script = out.toString("UTF-8");
         } catch (Exception ignored) { return; }
-        Set<String> origins = new HashSet<>(Arrays.asList("https://vidbolt.xyz", "https://*.vidbolt.xyz",
+        origins = new HashSet<>(Arrays.asList("https://vidbolt.xyz", "https://*.vidbolt.xyz",
             "https://bingr.one", "https://*.bingr.one", "https://embed.vidrift.in", "https://embed.st"));
         if (!includeRift) origins.remove("https://embed.vidrift.in");
         WebViewCompat.addWebMessageListener(view, "FlipflixPlayback", origins, (v, message, origin, mainFrame, reply) -> {
@@ -45,6 +50,13 @@ final class EmbeddedPlayback implements PlaybackBackend {
             if (data == null || data.length() > 65536) return;
             try {
                 JSONObject json = new JSONObject(data);
+                if (!session.equals(json.optString("session"))) return;
+                if (sourceDocument != null && !sameProviderHost(sourceDocument.getHost(), origin.getHost())) return;
+                if (json.optInt("error") == 1001) {
+                    Uri document = Uri.parse(json.optString("documentUrl"));
+                    if (sourceDocument == null || !java.util.Objects.equals(sourceDocument.getHost(), document.getHost())
+                            || !java.util.Objects.equals(sourceDocument.getPath(), document.getPath())) return;
+                }
                 State next = new State();
                 next.available = json.optBoolean("available");
                 // Ignore loading / advertising frames while a full-length movie is playing.
@@ -55,13 +67,14 @@ final class EmbeddedPlayback implements PlaybackBackend {
                 next.canResize = json.optBoolean("canResize"); next.fillScreen = json.optBoolean("fillScreen");
                 next.duration = Math.max(0, json.optLong("duration"));
                 next.error = json.optInt("error");
+                next.playbackStarted = json.optBoolean("playbackStarted");
                 readOptions(json.optJSONArray("subtitles"), next.subtitles);
                 readOptions(json.optJSONArray("qualities"), next.qualities);
                 latest = next; frame = reply;
                 if (onStateChanged != null) onStateChanged.run();
             } catch (Exception ignored) { }
         });
-        if (documentStart) WebViewCompat.addDocumentStartJavaScript(view, script, origins);
+        installDocumentScript();
     }
 
     private static void readOptions(JSONArray options, java.util.List<Option> into) {
@@ -70,9 +83,24 @@ final class EmbeddedPlayback implements PlaybackBackend {
             if (o != null) into.add(new Option(o.optString("id"), o.optString("label"), o.optBoolean("selected")));
         }
     }
-    void reset() { latest = new State(); frame = null; }
+    static boolean sameProviderHost(String selected, String candidate) {
+        if (selected == null || candidate == null) return false;
+        return selected.equals(candidate) || ((selected.equals("vidbolt.xyz") || selected.equals("bingr.one"))
+            && candidate.endsWith("." + selected));
+    }
+    private String sessionScript() { return script.replace("__FLIPFLIX_SESSION__", JSONObject.quote(session)); }
+    private void installDocumentScript() {
+        if (documentScript != null) { documentScript.remove(); documentScript = null; }
+        if (documentStart && origins != null) documentScript = WebViewCompat.addDocumentStartJavaScript(webView, sessionScript(), origins);
+    }
+    void reset() {
+        latest = new State(); frame = null;
+        session = java.util.UUID.randomUUID().toString();
+        installDocumentScript();
+    }
+    void sourceDocument(String url) { sourceDocument = Uri.parse(url); }
     void pageFinished() {
-        if (messaging && !documentStart && !script.isEmpty()) webView.evaluateJavascript(script, null);
+        if (messaging && !documentStart && !script.isEmpty()) webView.evaluateJavascript(sessionScript(), null);
     }
     private boolean sportsPage() {
         String url = webView.getUrl();
@@ -96,6 +124,6 @@ final class EmbeddedPlayback implements PlaybackBackend {
         }
         if (frame == null) return;
         try { frame.postMessage(new JSONObject().put("name", name).put("value", value).toString()); }
-        catch (Exception ignored) { reset(); }
+        catch (Exception ignored) { latest = new State(); frame = null; }
     }
 }

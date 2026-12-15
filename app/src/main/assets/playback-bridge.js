@@ -1,8 +1,21 @@
-/* Runs only in permitted provider frames. No DOM polling; sizing is user-controlled. */
+/* Runs only in permitted provider frames. Event-driven; sizing is user-controlled. */
 (function () {
     if (window.__flipflixPlayback || !window.FlipflixPlayback) return;
     window.__flipflixPlayback = true;
     var video = null, lastReport = 0, fillScreen = false, sizedVideo = null, sizingStyle = null;
+    var session = __FLIPFLIX_SESSION__, errorObserver = null, errorTimer = null;
+    function report(value) {
+        value.session = session; value.documentUrl = location.href;
+        window.FlipflixPlayback.postMessage(JSON.stringify(value));
+    }
+    function sourceFailed(v) {
+        if (v && v.played && v.played.length) return false;
+        // Match terminal provider copy, not arbitrary network/ad errors or hidden markup.
+        var text = document.body ? (document.body.innerText || '').toLowerCase() : '';
+        return text.indexOf('no server could play this title right now') >= 0
+            || text.indexOf('no playable sources found') >= 0
+            || text.indexOf('no sources available for this title') >= 0;
+    }
     var canResize = !!(window.CSS && CSS.supports('object-fit', 'cover'));
     function applySize(v) {
         if (sizedVideo === v && v.hasAttribute('data-flipflix-fill') === fillScreen) return;
@@ -34,7 +47,9 @@
     function option(id, label, selected) { return {id: String(id), label: label, selected: !!selected}; }
     function state() {
         var v = findVideo();
+        if (sourceFailed(v)) { report({available: false, error: 1001}); return; }
         if (!v) return;
+        if (v.played && v.played.length && errorObserver) { errorObserver.disconnect(); errorObserver = null; }
         applySize(v);
         var subtitles = [], qualities = [], nativeTracks = v.textTracks;
         // Rift publishes real provider controls even when its HLS instance is private.
@@ -62,12 +77,12 @@
             qualities.push(option('auto', 'Auto', hls.autoLevelEnabled));
             hls.levels.forEach(function (level, i) { qualities.push(option(i, level.height + 'p', !hls.autoLevelEnabled && hls.currentLevel === i)); });
         }
-        window.FlipflixPlayback.postMessage(JSON.stringify({available: v.readyState > 0,
+        report({available: v.readyState > 0, playbackStarted: !!(v.played && v.played.length),
             error: v.error ? v.error.code : 0,
             seekable: v.seekable.length > 0, position: Math.round((v.currentTime || 0) * 1000),
             duration: Number.isFinite(v.duration) ? Math.round(v.duration * 1000) : 0,
             paused: v.paused, muted: v.muted || v.volume === 0, subtitles: subtitles, qualities: qualities,
-            canResize: canResize, fillScreen: fillScreen && canResize}));
+            canResize: canResize, fillScreen: fillScreen && canResize});
     }
     function selectButton(selector, attribute, value) {
         var buttons = document.querySelectorAll(selector);
@@ -99,7 +114,7 @@
             state();
         } catch (_) { /* An unsupported provider stays under its own playback control. */ }
     };
-    ['loadedmetadata', 'play', 'pause', 'volumechange', 'durationchange', 'seeked', 'timeupdate', 'error'].forEach(function (name) {
+    ['loadedmetadata', 'playing', 'play', 'pause', 'volumechange', 'durationchange', 'seeked', 'timeupdate', 'error'].forEach(function (name) {
         document.addEventListener(name, function (event) {
             if (!event.target || event.target.tagName !== 'VIDEO') return;
             video = event.target;
@@ -108,5 +123,13 @@
         }, true);
     });
     document.addEventListener('DOMContentLoaded', state, {once: true});
+    if (window.MutationObserver) {
+        errorObserver = new MutationObserver(function () {
+            if (errorTimer !== null) return;
+            errorTimer = setTimeout(function () { errorTimer = null; state(); }, 250);
+        });
+        errorObserver.observe(document, {subtree: true, childList: true, characterData: true, attributes: true,
+            attributeFilter: ['hidden', 'style', 'class']});
+    }
     state();
 }());
