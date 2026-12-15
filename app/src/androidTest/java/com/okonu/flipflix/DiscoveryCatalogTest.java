@@ -213,10 +213,10 @@ public final class DiscoveryCatalogTest {
     @Test public void serviceCollectionsKeepScopeAcrossPaginationAndDiscardOldReplies() throws Exception {
         MainActivity a = rule.launchActivity(null);
         JSONObject moviePage = page(501);
-        moviePage.getJSONArray("results").getJSONObject(0).put("popularity", 10).put("poster_path", "/portrait.jpg");
+        moviePage.getJSONArray("results").getJSONObject(0).put("popularity", 1).put("release_date", "2025-10-02").put("poster_path", "/portrait.jpg");
         JSONObject tvPage = page(502);
         tvPage.getJSONArray("results").getJSONObject(0).remove("title");
-        tvPage.getJSONArray("results").getJSONObject(0).put("name", "Service series").put("popularity", 9).put("poster_path", "/series.jpg");
+        tvPage.getJSONArray("results").getJSONObject(0).put("name", "Service series").put("popularity", 999).put("first_air_date", "2025-10-01").put("poster_path", "/series.jpg");
         main(() -> {
             FakeApi api = attach(a);
             invoke(a, "openSection", "Popular on Netflix");
@@ -255,13 +255,14 @@ public final class DiscoveryCatalogTest {
             for (DiscoveryRow row : rows(a)) if (row.serviceFeed != null) {
                 assertFalse(row.title + " should load", row.failed);
                 assertFalse(row.title + " has titles", row.items.isEmpty());
-                double previous = Double.MAX_VALUE;
+                String previous = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
                 for (DiscoveryItem item : row.items) {
                     assertNotNull(item.catalog);
                     assertTrue(item.key.startsWith("movie:") || item.key.startsWith("tv:"));
-                    assertTrue(row.title + ": " + item.title + " score " + item.catalog.optDouble("popularity", 0) + " after " + previous,
-                        item.catalog.optDouble("popularity", 0) <= previous);
-                    previous = item.catalog.optDouble("popularity", 0);
+                    String released = item.catalog.optString(item.key.startsWith("tv:") ? "first_air_date" : "release_date");
+                    assertFalse(released.isEmpty());
+                    assertTrue(row.title + ": " + item.title + " date " + released + " after " + previous, released.compareTo(previous) <= 0);
+                    previous = released;
                     assertEquals(ServiceCatalog.CREDIT, item.attribution);
                 }
             }
@@ -340,7 +341,8 @@ public final class DiscoveryCatalogTest {
     private void capture(String name) throws Exception {
         android.graphics.Bitmap image = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
         assertNotNull(image);
-        try (java.io.FileOutputStream out = new java.io.FileOutputStream("/sdcard/Download/" + name)) {
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(
+                rule.getActivity().getExternalFilesDir("test-screenshots"), name))) {
             image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
         } finally { image.recycle(); }
     }

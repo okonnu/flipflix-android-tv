@@ -23,14 +23,23 @@ public final class ServiceCatalogTest {
     }
     private final FakeApi api = new FakeApi();
     @After public void close() { api.close(); }
-    private JSONObject page(int firstId, int count, int popularity, int totalPages) throws Exception {
+    private String date(int day) {
+        java.util.Calendar calendar = new java.util.GregorianCalendar(2024, java.util.Calendar.JANUARY, 1);
+        calendar.add(java.util.Calendar.DAY_OF_YEAR, day);
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(calendar.getTime());
+    }
+    private String releaseDate(JSONObject item) {
+        return item.optString(item.optString("media_type").equals("tv") ? "first_air_date" : "release_date");
+    }
+    private JSONObject page(int firstId, int count, int latestDay, int totalPages) throws Exception {
         JSONArray titles = new JSONArray();
         for (int i = 0; i < count; i++) titles.put(new JSONObject().put("id", firstId + i)
-            .put("title", "Title " + (firstId + i)).put("popularity", popularity - i * 2)
+            .put("title", "Title " + (firstId + i)).put("popularity", 1000 - latestDay + i * 2)
+            .put("release_date", date(latestDay - i * 2)).put("first_air_date", date(latestDay - i * 2))
             .put("poster_path", "/poster.jpg").put("backdrop_path", "/backdrop.jpg"));
         return new JSONObject().put("results", titles).put("total_pages", totalPages);
     }
-    @Test public void serviceQueriesKeepRegionSubscriptionAndPopularitySeparateFromPlayback() {
+    @Test public void serviceQueriesUseNewestReleasedDatesWithoutChangingProviderScopeOrLabels() {
         assertEquals(6, ServiceCatalog.SERVICES.length);
         for (ServiceCatalog.Service service : ServiceCatalog.SERVICES) for (String kind : new String[]{"movie", "tv"}) {
             Uri query = Uri.parse(service.path(kind) + "3");
@@ -38,7 +47,12 @@ public final class ServiceCatalogTest {
             assertEquals("US", query.getQueryParameter("watch_region"));
             assertEquals(String.valueOf(service.id), query.getQueryParameter("with_watch_providers"));
             assertEquals("flatrate", query.getQueryParameter("with_watch_monetization_types"));
-            assertEquals("popularity.desc", query.getQueryParameter("sort_by"));
+            String dateField = kind.equals("movie") ? "primary_release_date" : "first_air_date";
+            assertEquals(dateField + ".desc", query.getQueryParameter("sort_by"));
+            assertEquals(new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date()),
+                query.getQueryParameter(dateField + ".lte"));
+            if (kind.equals("tv")) assertEquals("false", query.getQueryParameter("include_null_first_air_dates"));
+            assertNull("New releases need not already have many votes", query.getQueryParameter("vote_count.gte"));
             assertEquals("false", query.getQueryParameter("include_adult"));
             assertEquals("3", query.getQueryParameter("page"));
             assertNull(query.getQueryParameter("with_genres")); assertNull(query.getQueryParameter("with_networks"));
@@ -48,7 +62,7 @@ public final class ServiceCatalogTest {
         }
         assertNull(ServiceCatalog.find("Rift")); assertNull(ServiceCatalog.find("Crime TV"));
     }
-    @Test public void mergesIndependentPagesInPopularityOrderAndRetainsMediaType() throws Exception {
+    @Test public void mergesIndependentPagesNewestFirstRegardlessOfPopularityAndRetainsMediaType() throws Exception {
         ServiceCatalog.Feed feed = new ServiceCatalog.Feed(ServiceCatalog.SERVICES[0]);
         List<JSONObject> pages = new ArrayList<>();
         CatalogApi.Result result = (data, error) -> { assertNull(error); pages.add(data); };
@@ -69,12 +83,12 @@ public final class ServiceCatalogTest {
         feed.load(api, result);
         assertEquals(4, pages.size()); assertEquals(4, api.requests.size());
         java.util.Set<String> identities = new java.util.HashSet<>();
-        double previous = Double.MAX_VALUE;
+        String previous = "9999-12-31";
         for (JSONObject response : pages) {
             JSONArray titles = response.getJSONArray("results"); assertEquals(20, titles.length());
             for (int i = 0; i < titles.length(); i++) {
                 JSONObject title = titles.getJSONObject(i);
-                assertTrue(title.getDouble("popularity") <= previous); previous = title.getDouble("popularity");
+                assertTrue(releaseDate(title).compareTo(previous) <= 0); previous = releaseDate(title);
                 assertTrue(identities.add(title.getString("media_type") + ":" + title.getInt("id")));
             }
         }
@@ -119,16 +133,37 @@ public final class ServiceCatalogTest {
         List<JSONObject> pages = new ArrayList<>();
         feed.load(api, (data, error) -> { assertNull(error); pages.add(data); });
         JSONObject movies = page(1, 3, 100, 1);
-        movies.getJSONArray("results").getJSONObject(0).put("popularity", 1);
+        movies.getJSONArray("results").getJSONObject(0).put("release_date", date(1));
         api.requests.get(0).callback.done(movies, null);
         api.requests.get(1).callback.done(page(1, 2, 97, 1), null);
         JSONArray entries = pages.get(0).getJSONArray("results");
         assertEquals(5, entries.length());
-        double previous = Double.MAX_VALUE;
+        String previous = "9999-12-31";
         for (int i = 0; i < entries.length(); i++) {
-            double score = entries.getJSONObject(i).getDouble("popularity");
-            assertTrue(score <= previous); previous = score;
+            String date = releaseDate(entries.getJSONObject(i));
+            assertTrue(date.compareTo(previous) <= 0); previous = date;
         }
+    }
+    @Test public void undatedAndFutureTitlesAreSkippedWithoutLosingLaterPages() throws Exception {
+        ServiceCatalog.Feed feed = new ServiceCatalog.Feed(ServiceCatalog.SERVICES[0]);
+        List<JSONObject> pages = new ArrayList<>();
+        feed.load(api, (data, error) -> { assertNull(error); pages.add(data); });
+        JSONObject unknown = page(1, 4, 100, 2);
+        JSONArray entries = unknown.getJSONArray("results");
+        entries.getJSONObject(0).remove("release_date");
+        entries.getJSONObject(1).put("release_date", JSONObject.NULL);
+        entries.getJSONObject(2).put("release_date", "9999-01-01");
+        entries.getJSONObject(3).put("release_date", "invalid");
+        api.requests.get(0).callback.done(unknown, null);
+        assertTrue(api.requests.get(1).path.contains("/discover/movie?"));
+        assertTrue(api.requests.get(1).path.endsWith("page=2"));
+        api.requests.get(1).callback.done(page(10, 1, 90, 2), null);
+        api.requests.get(2).callback.done(page(11, 1, 89, 1), null);
+        JSONArray result = pages.get(0).getJSONArray("results");
+        assertEquals(2, result.length());
+        assertEquals(10, result.getJSONObject(0).getInt("id"));
+        assertEquals(11, result.getJSONObject(1).getInt("id"));
+        assertEquals(1, pages.get(0).getInt("total_pages"));
     }
     @Test public void cardsPreferRealPostersIncludingOldLibrarySavesAndKeepHeroSeparate() throws Exception {
         DiscoveryItem item = new DiscoveryItem();
