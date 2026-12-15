@@ -2,6 +2,8 @@
 
 Darkflix (formerly Dagflix and Flipflix) is a native Android TV / Fire TV discovery app with remote-friendly browsing, title details, trailers, Library, watch history, and third-party playback providers.
 
+This project is intended purely for educational and research purposes.
+
 This is an experimental project. Favor small, fast iterations and checks scoped to the behavior being changed, on the actual TV unless requested otherwise. The owner permits resetting/reinstalling this app and discarding its test data when useful; do not add data-preservation or migration work by default. This does not authorize deleting unrelated projects or device data.
 
 Download the latest APK: https://tinyurl.com/24qywecz
