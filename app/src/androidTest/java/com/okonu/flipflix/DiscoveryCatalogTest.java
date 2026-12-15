@@ -233,7 +233,7 @@ public final class DiscoveryCatalogTest {
             Object collection = field(a, "fullCollection");
             assertEquals(2, ((List<?>) field(collection, "tiles")).size());
             assertTrue((boolean) field(collection, "complete"));
-            assertEquals("Popular on HBO Max", field(a, "section"));
+            assertEquals("HBO Max", field(a, "section"));
             ((android.view.View) ((List<?>) field(collection, "tiles")).get(1)).performClick();
             assertEquals("tv", field(field(a, "selected"), "kind"));
             String[] sources = (String[]) invoke(a, "sourceNames", field(a, "selected"));
@@ -242,7 +242,7 @@ public final class DiscoveryCatalogTest {
             assertTrue(java.util.Arrays.stream(sources).anyMatch(source -> source.startsWith("Rift")));
             assertTrue(java.util.Arrays.stream(sources).anyMatch(source -> source.startsWith("Fast")));
             a.onBackPressed();
-            assertEquals("Popular on HBO Max", field(a, "section"));
+            assertEquals("HBO Max", field(a, "section"));
             assertTrue(api.last().path.contains("with_watch_providers=1899"));
         });
     }
@@ -266,7 +266,7 @@ public final class DiscoveryCatalogTest {
                 }
             }
             DiscoveryView view = (DiscoveryView) field(a, "discovery");
-            int netflix = rows(a).indexOf(row(a, "Popular on Netflix"));
+            int netflix = rows(a).indexOf(row(a, "Netflix"));
             view.rowViews.get(netflix).cards.get(0).requestFocus();
         });
         android.os.SystemClock.sleep(1500);
@@ -276,7 +276,7 @@ public final class DiscoveryCatalogTest {
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
         await(() -> field(a, "fullCollection") != null && !(boolean) field(field(a, "fullCollection"), "loading"));
         main(() -> {
-            assertEquals("Popular on Netflix", field(a, "section"));
+            assertEquals("Netflix", field(a, "section"));
             assertTrue(((String) field(field(a, "fullCollection"), "pathPrefix")).contains("with_watch_providers=8"));
             assertEquals(20, ((List<?>) field(field(a, "fullCollection"), "tiles")).size());
         });

@@ -1,0 +1,5 @@
+<!-- Original rounded h service icon, not an official logo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp" android:height="40dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#35ED93" android:pathData="M10,7 Q10,5 12,5 L18,5 L18,21 Q22,17 28,17 Q38,17 38,28 L38,40 L30,40 L30,28 Q30,24 25,24 Q18,24 18,29 L18,40 L10,40 Z" />
+</vector>

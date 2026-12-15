@@ -345,6 +345,8 @@ public final class MainActivity extends Activity {
 
     private void openSection(String name) {
         if (name.equals("Browse")) { showBrowseMenu(); return; }
+        ServiceCatalog.Service service = ServiceCatalog.find(name);
+        if (service != null) name = service.title();
         section = name;
         detailOpen = false;
         playerOpen = false;
@@ -357,21 +359,24 @@ public final class MainActivity extends Activity {
     }
 
     private void showBrowseMenu() {
-        List<String> routes = new ArrayList<>(java.util.Arrays.asList("Home", "Movies", "TV Shows", "Trending"));
+        List<String> routes = new ArrayList<>(java.util.Arrays.asList("Home", "Movies", "Search", "Trending"));
         for (ServiceCatalog.Service service : ServiceCatalog.SERVICES) routes.add(service.title());
         routes.addAll(java.util.Arrays.asList("Live Sports", "Library", "History"));
         String[] destinations = routes.toArray(new String[0]);
         List<String> menu = new ArrayList<>(routes);
-        menu.set(1, "Movies - browse & filter"); menu.set(2, "TV Shows - browse & filter"); menu.add("App updates");
+        menu.set(1, "Genres"); menu.add("App updates");
         String[] labels = menu.toArray(new String[0]);
         View restore = getCurrentFocus();
         List<AppMenu.Action> actions = new ArrayList<>();
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             actions.add(new AppMenu.Action(labels[i], AppStyle.iconFor(labels[i]), () -> {
-                if (index < destinations.length) openSection(destinations[index]);
+                if (index < destinations.length) {
+                    openSection(destinations[index]);
+                    if (destinations[index].equals("Movies")) showFilterOptions(CatalogFilters.GENRE);
+                }
                 else ui.post(() -> { if (updater != null) updater.showStatus(); });
-            }));
+            }, AppStyle.serviceArtwork(labels[i])));
         }
         int selectedIndex = java.util.Arrays.asList(destinations).indexOf(section);
         AppMenu dialog = new AppMenu(this, "Browse", "Choose where to explore", actions, Math.max(0, selectedIndex), true);

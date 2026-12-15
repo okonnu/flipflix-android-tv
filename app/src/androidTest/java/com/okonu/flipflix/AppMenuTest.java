@@ -34,12 +34,70 @@ public final class AppMenuTest {
     }
     private void focus(String label) { main(() -> assertEquals(label, menu.getCurrentFocus().getContentDescription().toString())); }
     private void capture() throws Exception {
+        capture("darkflix-episode-grid.png");
+    }
+    private void capture(String name) throws Exception {
         if (!"true".equals(InstrumentationRegistry.getArguments().getString("captureUi"))) return;
         android.graphics.Bitmap bitmap = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
         try (java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(
-                rule.getActivity().getExternalFilesDir("test-screenshots"), "darkflix-episode-grid.png"))) {
+                rule.getActivity().getExternalFilesDir("test-screenshots"), name))) {
             bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
         } finally { bitmap.recycle(); }
+    }
+    @Test public void backdropKeepsBrightArtworkSubduedAcrossTheWholeMenu() {
+        show();
+        try {
+            main(() -> {
+                android.graphics.drawable.Drawable background = menu.getWindow().getDecorView()
+                    .findViewWithTag("playback-menu-surface").getBackground();
+                android.graphics.Rect original = new android.graphics.Rect(background.getBounds());
+                android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(256, 64,
+                    android.graphics.Bitmap.Config.ARGB_8888);
+                try {
+                    android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+                    canvas.drawColor(android.graphics.Color.WHITE);
+                    background.setBounds(0, 0, 256, 64); background.draw(canvas);
+                    for (int x : new int[]{8, 64, 128, 192, 248}) {
+                        int color = bitmap.getPixel(x, 32);
+                        int brightest = Math.max(android.graphics.Color.red(color),
+                            Math.max(android.graphics.Color.green(color), android.graphics.Color.blue(color)));
+                        assertTrue("Bright artwork must stay dark behind labels at x=" + x + ": " + brightest,
+                            brightest <= 42);
+                    }
+                } finally { background.setBounds(original); bitmap.recycle(); }
+            });
+        } finally { main(() -> menu.dismissImmediately()); }
+    }
+    @Test public void brandedServicesKeepShortLabelsDistinctVectorsAndRemoteSelection() throws Exception {
+        main(() -> {
+            List<AppMenu.Action> items = new ArrayList<>();
+            for (ServiceCatalog.Service service : ServiceCatalog.SERVICES)
+                items.add(new AppMenu.Action(service.title(), "browse", actions::incrementAndGet,
+                    AppStyle.serviceArtwork(service.title())));
+            menu = new AppMenu(rule.getActivity(), "Browse", "Choose where to explore", items, 0, true);
+            menu.show();
+        });
+        SystemClock.sleep(500);
+        try {
+            main(() -> {
+                java.util.Set<Integer> resources = new java.util.HashSet<>();
+                for (int i = 0; i < ServiceCatalog.SERVICES.length; i++) {
+                    ServiceCatalog.Service service = ServiceCatalog.SERVICES[i];
+                    assertEquals(service.name, service.title());
+                    assertTrue(resources.add(AppStyle.serviceArtwork(service.title())));
+                    Button option = menu.getWindow().getDecorView().findViewWithTag("menu-option-" + i);
+                    assertEquals(service.name, option.getContentDescription());
+                    assertTrue(option.getCompoundDrawables()[0] instanceof android.graphics.drawable.VectorDrawable);
+                    assertEquals(AppStyle.dp(rule.getActivity(), 40), option.getCompoundDrawables()[0].getBounds().width());
+                }
+                assertFalse(resources.contains(0));
+                assertEquals(0, AppStyle.serviceArtwork("Home"));
+            });
+            capture("darkflix-service-icons.png");
+            focus("Netflix"); key(KeyEvent.KEYCODE_DPAD_RIGHT); focus("HBO Max");
+            key(KeyEvent.KEYCODE_DPAD_CENTER); SystemClock.sleep(400);
+            assertEquals(1, actions.get());
+        } finally { main(() -> menu.dismissImmediately()); }
     }
     @Test public void fullscreenGridHasPredictableRemoteFocusAndReturnsWithoutAction() throws Exception {
         show();

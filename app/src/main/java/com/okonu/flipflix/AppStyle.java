@@ -60,6 +60,8 @@ final class AppStyle {
     }
     static String iconFor(String label) {
         String text = label.toLowerCase(java.util.Locale.US);
+        if (text.equals("search")) return "search";
+        if (text.equals("genres")) return "browse";
         if (text.contains("subtit")) return "subtitles";
         if (text.contains("audio") || text.contains("volume") || text.contains("language")) return "volume";
         if (text.contains("quality")) return "quality";
@@ -80,6 +82,19 @@ final class AppStyle {
         if (text.contains("home")) return "home";
         if (text.equals("ok") || text.equals("done") || text.equals("save")) return "check";
         return "settings";
+    }
+    static int serviceArtwork(String title) {
+        ServiceCatalog.Service service = ServiceCatalog.find(title);
+        if (service == null) return 0;
+        switch (service.id) {
+            case 8: return R.drawable.service_netflix;
+            case 1899: return R.drawable.service_hbo;
+            case 9: return R.drawable.service_prime;
+            case 337: return R.drawable.service_disney;
+            case 15: return R.drawable.service_hulu;
+            case 350: return R.drawable.service_apple;
+            default: return 0;
+        }
     }
     private static final int[][] FOCUS_STATES = {{android.R.attr.state_focused}, {android.R.attr.state_pressed}, {android.R.attr.state_selected}, {}};
     private static ColorStateList actionColors() { return new ColorStateList(FOCUS_STATES, new int[]{BG, BG, BG, Color.WHITE}); }

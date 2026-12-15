@@ -243,28 +243,29 @@ public final class CatalogFiltersTest {
         });
     }
 
-    @Test public void browseMenuOpensMovieAndTvFiltersWithoutHiddenHeadingShortcut() {
+    @Test public void browseMenuSearchAndGenresOpenWhatTheirShortLabelsPromise() {
         // The rail's Browse action offers direct destinations while preserving the page if canceled.
         main(() -> ((NavigationRail) field(activity(), "navigationRail")).focusBrowse());
-        key(KeyEvent.KEYCODE_DPAD_CENTER); awaitDialogFocus("Movies - browse & filter");
-        key(KeyEvent.KEYCODE_DPAD_RIGHT); awaitDialogFocus("TV Shows - browse & filter");
+        key(KeyEvent.KEYCODE_DPAD_CENTER); awaitDialogFocus("Genres");
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); awaitDialogFocus("Search");
         key(KeyEvent.KEYCODE_DPAD_CENTER); awaitActivityWindow();
         main(() -> {
-            assertEquals("TV Shows", field(activity(), "section"));
-            assertTrue(fake.last().path.startsWith("/api/tmdb/discover/tv?"));
-            assertEquals(6, buttons().size());
-            assertSame(buttons().get(0), activity().getCurrentFocus());
-            for (Button b : buttons()) assertTrue(b.isShown());
+            assertEquals("Search", field(activity(), "section"));
+            assertTrue(activity().getCurrentFocus() instanceof android.widget.EditText);
+            invoke("showBrowseMenu");
         });
-        key(KeyEvent.KEYCODE_MENU); awaitDialogFocus("TV Shows - browse & filter");
-        key(KeyEvent.KEYCODE_DPAD_LEFT); awaitDialogFocus("Movies - browse & filter");
+        awaitDialogFocus("Search");
+        key(KeyEvent.KEYCODE_DPAD_LEFT); awaitDialogFocus("Genres");
+        key(KeyEvent.KEYCODE_DPAD_CENTER); awaitDialogFocus("All genres");
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); awaitDialogFocus("Action");
         key(KeyEvent.KEYCODE_DPAD_CENTER); awaitActivityWindow();
         main(() -> {
             assertEquals("Movies", field(activity(), "section"));
             assertTrue(fake.last().path.startsWith("/api/tmdb/discover/movie?"));
+            assertTrue(fake.last().path.contains("with_genres=28"));
             assertSame(buttons().get(0), activity().getCurrentFocus());
         });
-        key(KeyEvent.KEYCODE_MENU); awaitDialogFocus("Movies - browse & filter");
+        key(KeyEvent.KEYCODE_MENU); awaitDialogFocus("Genres");
         key(KeyEvent.KEYCODE_BACK); awaitActivityWindow();
         main(() -> assertSame(buttons().get(0), activity().getCurrentFocus()));
     }

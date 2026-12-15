@@ -1,0 +1,7 @@
+<!-- Original H-and-orbit service icon, not an official logo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp" android:height="40dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FFFFFF" android:pathData="M5,10 L11,10 L11,21 L18,21 L18,10 L24,10 L24,38 L18,38 L18,27 L11,27 L11,38 L5,38 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="5" android:pathData="M34,14 A10,10 0,1 1,34,34 A10,10 0,1 1,34,14" />
+    <path android:fillColor="#FFFFFF" android:pathData="M34,20 A4,4 0,1 1,34,28 A4,4 0,1 1,34,20" />
+</vector>

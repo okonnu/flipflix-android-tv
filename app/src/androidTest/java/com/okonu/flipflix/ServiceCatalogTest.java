@@ -43,6 +43,8 @@ public final class ServiceCatalogTest {
             assertEquals("3", query.getQueryParameter("page"));
             assertNull(query.getQueryParameter("with_genres")); assertNull(query.getQueryParameter("with_networks"));
             assertSame(service, ServiceCatalog.find(service.title()));
+            assertEquals(service.name, service.title());
+            assertSame("Old saved route names still resolve", service, ServiceCatalog.find("Popular on " + service.name));
         }
         assertNull(ServiceCatalog.find("Rift")); assertNull(ServiceCatalog.find("Crime TV"));
     }

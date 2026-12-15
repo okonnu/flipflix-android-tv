@@ -1,0 +1,7 @@
+<!-- Original D, arc and sparkle service icon, not an official logo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp" android:height="40dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#00000000" android:strokeColor="#79CFFF" android:strokeWidth="2.5" android:strokeLineCap="round" android:pathData="M7,16 C13,2 31,1 40,13" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M14,17 L14,39 M11,18 C37,11 41,43 11,39" />
+    <path android:fillColor="#FFFFFF" android:pathData="M39,15 L41,20 L46,22 L41,24 L39,29 L37,24 L32,22 L37,20 Z" />
+</vector>

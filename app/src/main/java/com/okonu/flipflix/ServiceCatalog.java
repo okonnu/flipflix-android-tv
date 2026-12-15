@@ -22,7 +22,7 @@ final class ServiceCatalog {
         final String name;
         final int id;
         Service(String name, int id) { this.name = name; this.id = id; }
-        String title() { return "Popular on " + name; }
+        String title() { return name; }
         String path(String kind) {
             if (!kind.equals("movie") && !kind.equals("tv")) throw new IllegalArgumentException("Unsupported catalog");
             return "/api/tmdb/discover/" + kind + "?watch_region=" + REGION + "&with_watch_providers=" + id
@@ -30,7 +30,7 @@ final class ServiceCatalog {
         }
     }
     static Service find(String title) {
-        for (Service service : SERVICES) if (service.title().equals(title)) return service;
+        for (Service service : SERVICES) if (service.title().equals(title) || ("Popular on " + service.name).equals(title)) return service;
         return null;
     }
     private static double popularity(JSONObject item) {

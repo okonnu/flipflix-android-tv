@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -31,11 +32,18 @@ final class AppMenu extends Dialog {
         final String label, icon;
         final Runnable run;
         final boolean selected;
+        final int artwork;
         Action(String label, String icon, Runnable run) {
             this(label, icon, run, false);
         }
         Action(String label, String icon, Runnable run, boolean selected) {
-            this.label = label; this.icon = icon; this.run = run; this.selected = selected;
+            this(label, icon, run, selected, 0);
+        }
+        Action(String label, String icon, Runnable run, int artwork) {
+            this(label, icon, run, false, artwork);
+        }
+        private Action(String label, String icon, Runnable run, boolean selected, int artwork) {
+            this.label = label; this.icon = icon; this.run = run; this.selected = selected; this.artwork = artwork;
         }
     }
     static AppMenu choices(Context context, String title, String subtitle, String[] labels,
@@ -70,7 +78,8 @@ final class AppMenu extends Dialog {
         surface = new FrameLayout(context);
         surface.setTag("playback-menu-surface");
         surface.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            new int[]{0xf0070a11, 0xdc070a11, 0xb3070a11}));
+            // Keep both edges dark: menu labels span the whole screen, unlike hero copy.
+            new int[]{0xf5070a11, 0xed070a11, 0xf5070a11}));
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -103,7 +112,8 @@ final class AppMenu extends Dialog {
             cell.setOrientation(LinearLayout.VERTICAL); cell.setGravity(Gravity.CENTER_HORIZONTAL);
             cell.addView(tile, new LinearLayout.LayoutParams(dp(68), dp(68)));
             if (showNames) {
-                TextView name = text(action.label, 14, AppStyle.TEXT); name.setGravity(Gravity.CENTER);
+                TextView name = text(action.label, 14, Color.WHITE); name.setGravity(Gravity.CENTER);
+                name.setTypeface(AppStyle.MEDIUM);
                 name.setMaxLines(2); name.setEllipsize(TextUtils.TruncateAt.END);
                 name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 cell.addView(name, spaced(-1, -2, 10));
@@ -135,15 +145,18 @@ final class AppMenu extends Dialog {
         Button button = new Button(getContext());
         button.setId(View.generateViewId()); button.setText(""); button.setContentDescription(action.label);
         button.setSelected(action.selected);
-        button.setGravity(Gravity.CENTER); button.setPadding(dp(20), dp(20), dp(20), dp(20));
+        int inset = dp(action.artwork == 0 ? 20 : 14);
+        button.setGravity(Gravity.CENTER); button.setPadding(inset, inset, inset, inset);
         button.setMinWidth(0); button.setMinHeight(0); button.setStateListAnimator(null);
         int[][] states = {{android.R.attr.state_focused}, {android.R.attr.state_pressed}, {}};
         StateListDrawable background = new StateListDrawable();
         for (int i = 0; i < states.length; i++) background.addState(states[i],
-            AppStyle.shape(getContext(), i < 2 ? 0xb32a303b : 0x80141922, i < 2 ? 0xffdce1e9 : Color.TRANSPARENT));
+            AppStyle.shape(getContext(), i < 2 ? 0xf238404e : 0xe61a202b, i < 2 ? 0xffdce1e9 : Color.TRANSPARENT));
         button.setBackground(background);
-        ControlIcon icon = new ControlIcon(action.icon, Color.WHITE);
-        icon.setBounds(0, 0, dp(28), dp(28));
+        Drawable icon = action.artwork == 0 ? new ControlIcon(action.icon, Color.WHITE)
+            : getContext().getDrawable(action.artwork).mutate();
+        int iconSize = dp(action.artwork == 0 ? 28 : 40);
+        icon.setBounds(0, 0, iconSize, iconSize);
         button.setCompoundDrawables(icon, null, null, null);
         if (android.os.Build.VERSION.SDK_INT >= 26) button.setDefaultFocusHighlightEnabled(false);
         button.setOnFocusChangeListener((v, focused) -> { if (focused) focusedAction.setText(action.label); });

@@ -1,0 +1,6 @@
+<!-- Original ribbon-inspired service icon, not an official logo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp" android:height="40dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#B71B29" android:pathData="M10,7 L18,7 L18,41 L10,41 Z M30,7 L38,7 L38,41 L30,41 Z" />
+    <path android:fillColor="#FF4052" android:pathData="M10,7 L19,7 L38,41 L29,41 Z" />
+</vector>
