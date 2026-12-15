@@ -128,9 +128,6 @@ final class PlaybackControls extends LinearLayout {
         v.setTextSize(size); v.setGravity(Gravity.CENTER_VERTICAL);
         v.setTypeface(AppStyle.MEDIUM); return v;
     }
-    private GradientDrawable shape(int fill, int border) {
-        return AppStyle.shape(activity, fill, border);
-    }
     private void styleTimeline(boolean focused) {
         GradientDrawable thumb = new GradientDrawable();
         thumb.setShape(GradientDrawable.OVAL); thumb.setColor(AppStyle.ACCENT);
@@ -143,11 +140,9 @@ final class PlaybackControls extends LinearLayout {
         b.setStateListAnimator(null);
         if (android.os.Build.VERSION.SDK_INT >= 26) b.setDefaultFocusHighlightEnabled(false);
         b.setPadding(dp(12), dp(12), dp(12), dp(12));
-        b.setImageDrawable(new ControlIcon(glyph, Color.WHITE));
-        b.setBackground(shape(Color.TRANSPARENT, Color.TRANSPARENT));
+        b.setImageDrawable(AppStyle.controlIcon(glyph));
+        AppStyle.iconControl(b);
         b.setOnFocusChangeListener((v, focused) -> {
-            b.setBackground(shape(focused ? Color.WHITE : Color.TRANSPARENT, Color.TRANSPARENT));
-            ((ControlIcon) b.getDrawable()).color(focused ? AppStyle.BG : Color.WHITE);
             if (focused) { lastButton = buttons.indexOf(b); if (hint != null) hint.setText(b.getContentDescription()); }
         });
         b.setOnClickListener(v -> { interact(); action.run(); render(); });
@@ -164,14 +159,11 @@ final class PlaybackControls extends LinearLayout {
         restart.setFocusableInTouchMode(true);
         restart.setPadding(dp(14), 0, dp(14), 0);
         restart.setContentDescription("Start from beginning");
-        ControlIcon glyph = new ControlIcon("retry", Color.WHITE); glyph.setBounds(0, 0, dp(18), dp(18));
+        android.graphics.drawable.Drawable glyph = AppStyle.controlIcon("retry"); glyph.setBounds(0, 0, dp(18), dp(18));
         restart.setCompoundDrawables(glyph, null, null, null); restart.setCompoundDrawablePadding(dp(8));
-        restart.setBackground(shape(AppStyle.CONTROL, Color.TRANSPARENT));
+        AppStyle.iconControl(restart);
         if (android.os.Build.VERSION.SDK_INT >= 26) restart.setDefaultFocusHighlightEnabled(false);
         restart.setOnFocusChangeListener((view, focused) -> {
-            int color = focused ? Color.BLACK : Color.WHITE;
-            restart.setTextColor(color); glyph.color(color);
-            restart.setBackground(shape(focused ? Color.WHITE : AppStyle.CONTROL, Color.TRANSPARENT));
             if (focused) hint.setText("Start this title from the beginning");
         });
         restart.setOnClickListener(view -> {
@@ -239,7 +231,7 @@ final class PlaybackControls extends LinearLayout {
     }
     private void setStateIcon(ImageButton button, String label, String glyph) {
         if (label.contentEquals(button.getContentDescription())) return;
-        button.setContentDescription(label); button.setImageDrawable(new ControlIcon(glyph, button.hasFocus() ? AppStyle.BG : Color.WHITE));
+        button.setContentDescription(label); button.setImageDrawable(AppStyle.controlIcon(glyph));
         if (button.hasFocus()) hint.setText(label);
     }
     private static String format(long millis) {

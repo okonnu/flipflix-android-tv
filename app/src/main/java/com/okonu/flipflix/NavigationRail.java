@@ -26,13 +26,11 @@ final class NavigationRail extends FrameLayout {
         for (int i = 0; i < labels.length; i++) {
             String label = labels[i], glyph = glyphs[i];
             ImageButton b = new ImageButton(activity); b.setContentDescription(label); b.setFocusableInTouchMode(true);
-            b.setPadding(dp(14), dp(14), dp(14), dp(14)); b.setImageDrawable(new ControlIcon(glyph, AppStyle.MUTED));
-            b.setBackground(AppStyle.shape(activity, Color.TRANSPARENT, Color.TRANSPARENT));
+            b.setPadding(dp(14), dp(14), dp(14), dp(14)); b.setImageDrawable(AppStyle.controlIcon(glyph));
+            AppStyle.iconControl(b);
             b.setOnClickListener(v -> open.accept(label));
             if (label.equals("Browse")) browseButton = b;
             b.setOnFocusChangeListener((v, hasFocus) -> {
-                b.setBackground(AppStyle.shape(activity, hasFocus ? 0x30485261 : Color.TRANSPARENT, hasFocus ? AppStyle.MUTED : Color.TRANSPARENT));
-                b.setImageDrawable(new ControlIcon(glyph, hasFocus ? Color.WHITE : AppStyle.MUTED));
                 if (hasFocus) focused.run();
             });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(46), dp(46)); p.bottomMargin = dp(9);

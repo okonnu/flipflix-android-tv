@@ -275,16 +275,16 @@ public final class MainActivity extends Activity {
         else if (label.startsWith("Source:")) glyph = "source";
         else if (label.equals("Retry")) glyph = "retry";
         else if (label.toLowerCase(java.util.Locale.US).contains("fullscreen")) glyph = "fullscreen";
-        final ControlIcon icon = glyph == null ? null : new ControlIcon(glyph, primary ? BG : WHITE);
+        final android.graphics.drawable.Drawable icon = glyph == null ? null : AppStyle.controlIcon(glyph);
         if (icon != null) {
+            AppStyle.iconControl(b);
             icon.setBounds(0, 0, dp(20), dp(20));
             b.setCompoundDrawables(icon, null, null, null);
             b.setCompoundDrawablePadding(dp(8));
         }
         b.setOnClickListener(v -> action.run());
         b.setOnFocusChangeListener((v, focused) -> {
-            AppStyle.button(b, primary, focused);
-            if (icon != null) icon.color(primary || focused ? BG : WHITE);
+            if (icon == null) AppStyle.button(b, primary, focused);
             b.setElevation(focused ? dp(4) : 0);
         });
         return b;

@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.view.Gravity;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.StateListDrawable;
+import android.graphics.drawable.Drawable;
 
 /** Shared discovery design tokens. Video surfaces deliberately remain true black. */
 final class AppStyle {
@@ -20,6 +21,25 @@ final class AppStyle {
     static final int MUTED = 0xffa7afbd, TEXT = 0xffd0d5df, BORDER = 0xff354051, ACCENT = 0xffff3f4c;
     static final Typeface REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
     static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    static final int ICON_FOCUS = 0xffd0d5df;
+    private static final int[][] ICON_STATES = {{android.R.attr.state_focused}, {android.R.attr.state_pressed}, {}};
+    static ColorStateList iconColors() { return new ColorStateList(ICON_STATES, new int[]{BG, BG, Color.WHITE}); }
+    /** One focus treatment for every app-owned icon action. Selection is separate from focus. */
+    static void iconControl(View control) {
+        StateListDrawable background = new StateListDrawable();
+        for (int i = 0; i < ICON_STATES.length; i++) background.addState(ICON_STATES[i],
+            shape(control.getContext(), i < 2 ? ICON_FOCUS : Color.TRANSPARENT, Color.TRANSPARENT));
+        control.setBackground(background); control.setStateListAnimator(null);
+        if (control instanceof TextView) ((TextView) control).setTextColor(iconColors());
+        if (android.os.Build.VERSION.SDK_INT >= 26) control.setDefaultFocusHighlightEnabled(false);
+    }
+    static Drawable tintIcon(Drawable drawable) {
+        drawable = drawable.mutate();
+        if (drawable instanceof ControlIcon) ((ControlIcon) drawable).tint(iconColors());
+        else drawable.setTintList(iconColors());
+        return drawable;
+    }
+    static Drawable controlIcon(String name) { return tintIcon(new ControlIcon(name, Color.WHITE)); }
     static int dp(Context context, float value) { return Math.round(context.getResources().getDisplayMetrics().density * value); }
     static GradientDrawable shape(Context context, int fill, int border) {
         GradientDrawable d = new GradientDrawable(); d.setColor(fill); d.setCornerRadius(dp(context, 5));
@@ -53,7 +73,7 @@ final class AppStyle {
     }
     static TextView heading(Context context, String title) {
         TextView text = new TextView(context); text.setText(title); text.setTextColor(Color.WHITE); text.setTextSize(23); text.setTypeface(MEDIUM);
-        ControlIcon icon = new ControlIcon(iconFor(title), ACCENT); icon.setBounds(0, 0, dp(context, 24), dp(context, 24));
+        ControlIcon icon = new ControlIcon(iconFor(title), Color.WHITE); icon.setBounds(0, 0, dp(context, 24), dp(context, 24));
         text.setCompoundDrawables(icon, null, null, null); text.setCompoundDrawablePadding(dp(context, 12)); return text;
     }
     static String iconFor(String label) {
@@ -94,18 +114,13 @@ final class AppStyle {
             default: return 0;
         }
     }
-    private static final int[][] FOCUS_STATES = {{android.R.attr.state_focused}, {android.R.attr.state_pressed}, {android.R.attr.state_selected}, {}};
-    private static ColorStateList actionColors() { return new ColorStateList(FOCUS_STATES, new int[]{BG, BG, BG, Color.WHITE}); }
     static void menuRow(TextView row, String iconName) {
-        Context c = row.getContext(); row.setTextColor(actionColors()); row.setTypeface(MEDIUM); row.setTextSize(16);
+        Context c = row.getContext(); iconControl(row); row.setTypeface(MEDIUM); row.setTextSize(16);
         row.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT); row.setMinHeight(dp(c, 48));
         row.setPadding(dp(c, 16), dp(c, 10), dp(c, 16), dp(c, 10));
-        StateListDrawable backgrounds = new StateListDrawable();
-        for (int i = 0; i < FOCUS_STATES.length; i++) backgrounds.addState(FOCUS_STATES[i], shape(c, i < 3 ? Color.WHITE : 0xff202329, Color.TRANSPARENT));
-        row.setBackground(backgrounds);
-        ControlIcon icon = new ControlIcon(iconName, Color.WHITE); icon.tint(actionColors());
+        Drawable icon = controlIcon(iconName);
         icon.setBounds(0, 0, dp(c, 20), dp(c, 20)); row.setCompoundDrawables(icon, null, null, null); row.setCompoundDrawablePadding(dp(c, 12));
-        if (row instanceof android.widget.CheckedTextView) ((android.widget.CheckedTextView) row).setCheckMarkTintList(actionColors());
+        if (row instanceof android.widget.CheckedTextView) ((android.widget.CheckedTextView) row).setCheckMarkTintList(iconColors());
         if (android.os.Build.VERSION.SDK_INT >= 26) row.setDefaultFocusHighlightEnabled(false);
         row.setStateListAnimator(null);
     }

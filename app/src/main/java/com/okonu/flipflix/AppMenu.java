@@ -7,7 +7,6 @@ import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -68,7 +67,6 @@ final class AppMenu extends Dialog {
     private final TextView focusedAction;
     private final List<Button> buttons = new ArrayList<>();
     private final int columns, initial;
-    private final boolean alignChoiceColumns;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable pendingAction;
     private boolean closing, disposed;
@@ -80,7 +78,6 @@ final class AppMenu extends Dialog {
 
     AppMenu(Context context, String title, String subtitle, List<Action> actions, int initial, boolean showNames) {
         super(context, R.style.AppMenuTheme);
-        alignChoiceColumns = showNames;
         this.initial = Math.max(0, Math.min(initial, actions.size() - 1));
         boolean wide = context.getResources().getDisplayMetrics().widthPixels / context.getResources().getDisplayMetrics().density >= 600;
         columns = Math.max(1, Math.min(actions.size(), wide ? (showNames && actions.size() > 6 ? 4 : 3) : 2));
@@ -117,7 +114,8 @@ final class AppMenu extends Dialog {
         for (int i = 0; i < actions.size(); i++) {
             if (i % columns == 0) {
                 row = new LinearLayout(context);
-                row.setGravity(alignChoiceColumns ? Gravity.START : Gravity.CENTER_HORIZONTAL);
+                row.setGravity(Gravity.START);
+                row.setTag("menu-row-" + i / columns);
                 content.addView(row, spaced(gridWidth, -2, i == 0 ? 24 : 16));
             }
             Action action = actions.get(i);
@@ -161,6 +159,13 @@ final class AppMenu extends Dialog {
                 });
             });
         }
+        // Preserve the same column tracks in every row. Empty slots never receive focus.
+        for (int i = actions.size(); row != null && i % columns != 0; i++) {
+            View empty = new View(context);
+            empty.setTag("menu-empty-" + i);
+            empty.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(empty, new LinearLayout.LayoutParams(gridWidth / columns, showNames ? dp(112) : dp(68)));
+        }
         if (!showNames) content.addView(focusedAction, spaced(-1, -2, 20));
         TextView hint = text("Press Back to return", 12, AppStyle.MUTED);
         content.addView(hint, spaced(-1, -2, showNames ? 24 : 8));
@@ -189,13 +194,10 @@ final class AppMenu extends Dialog {
         int inset = dp(action.artwork == 0 ? 20 : 14);
         button.setGravity(Gravity.CENTER); button.setPadding(inset, inset, inset, inset);
         button.setMinWidth(0); button.setMinHeight(0); button.setStateListAnimator(null);
-        int[][] states = {{android.R.attr.state_focused}, {android.R.attr.state_pressed}, {}};
-        StateListDrawable background = new StateListDrawable();
-        for (int i = 0; i < states.length; i++) background.addState(states[i],
-            AppStyle.shape(getContext(), i < 2 ? 0xf238404e : 0xe61a202b, i < 2 ? 0xffdce1e9 : Color.TRANSPARENT));
-        button.setBackground(background);
+        AppStyle.iconControl(button);
         Drawable icon = action.artwork == 0 ? new ControlIcon(action.icon, Color.WHITE)
             : getContext().getDrawable(action.artwork).mutate();
+        icon = AppStyle.tintIcon(icon);
         int iconSize = dp(action.artwork == 0 ? 28 : 40);
         icon.setBounds(0, 0, iconSize, iconSize);
         button.setCompoundDrawables(icon, null, null, null);
@@ -246,16 +248,8 @@ final class AppMenu extends Dialog {
     }
 
     private int adjacentRow(int index, int direction) {
-        int rowStart = index / columns * columns;
-        int rowCount = Math.min(columns, buttons.size() - rowStart);
-        int targetStart = rowStart + direction * columns;
-        int targetCount = Math.min(columns, buttons.size() - targetStart);
-        // Named choices keep fixed columns; unused trailing cells are not focus targets.
-        if (alignChoiceColumns) return Math.min(targetStart + index % columns, buttons.size() - 1);
-        // Match the nearest visual column even when the final row is centered.
-        float x = (columns - rowCount) / 2f + index - rowStart;
-        int targetColumn = Math.round(x - (columns - targetCount) / 2f);
-        return targetStart + Math.max(0, Math.min(targetCount - 1, targetColumn));
+        // Keep the column when possible; a short final row clamps to its last real action.
+        return Math.min(index + direction * columns, buttons.size() - 1);
     }
 
     @Override public void dismiss() {

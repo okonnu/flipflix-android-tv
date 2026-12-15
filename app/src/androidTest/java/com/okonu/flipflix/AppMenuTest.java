@@ -89,6 +89,7 @@ public final class AppMenuTest {
                     assertEquals(service.name, option.getContentDescription());
                     assertTrue(option.getCompoundDrawables()[0] instanceof android.graphics.drawable.VectorDrawable);
                     assertEquals(AppStyle.dp(rule.getActivity(), 40), option.getCompoundDrawables()[0].getBounds().width());
+                    IconStyleTest.assertColor(option.getCompoundDrawables()[0], option.hasFocus() ? AppStyle.BG : android.graphics.Color.WHITE);
                 }
                 assertFalse(resources.contains(0));
                 assertEquals(0, AppStyle.serviceArtwork("Home"));
@@ -187,7 +188,7 @@ public final class AppMenuTest {
                 int[] left = new int[2], right = new int[2], bottom = new int[2];
                 first.getLocationOnScreen(left); third.getLocationOnScreen(right); last.getLocationOnScreen(bottom);
                 assertEquals("Full row is centered", screen.getWidth() / 2f, (left[0] + right[0] + third.getWidth()) / 2f, 2f);
-                assertEquals("Incomplete row is centered", screen.getWidth() / 2f, bottom[0] + last.getWidth() / 2f, 2f);
+                assertEquals("Incomplete row keeps the first column; trailing cells stay empty", left[0], bottom[0]);
                 menu.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK));
                 menu.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MENU));
             });
@@ -199,9 +200,81 @@ public final class AppMenuTest {
             key(KeyEvent.KEYCODE_DPAD_RIGHT); focus("Next episode");
             key(KeyEvent.KEYCODE_DPAD_DOWN); focus("Close playback");
             key(KeyEvent.KEYCODE_DPAD_LEFT); focus("Close playback");
-            key(KeyEvent.KEYCODE_DPAD_UP); focus("Previous episode");
+            key(KeyEvent.KEYCODE_DPAD_UP); focus("Start from beginning");
             key(KeyEvent.KEYCODE_BACK); SystemClock.sleep(350);
             main(() -> { assertFalse(menu.isShowing()); assertEquals(0, actions.get()); });
+        } finally { main(() -> menu.dismissImmediately()); }
+    }
+    @Test public void fiveIconActionsKeepThreeColumnsAndOnlyFocusedIconHasBackground() throws Exception {
+        main(() -> {
+            List<AppMenu.Action> items = new ArrayList<>();
+            for (String label : new String[]{"Return to web player", "Change source", "Retry", "Start from beginning", "Close playback"})
+                items.add(new AppMenu.Action(label, AppStyle.iconFor(label), actions::incrementAndGet));
+            menu = new AppMenu(rule.getActivity(), "Rift - Web", "Movie", items, 0); menu.show();
+        });
+        SystemClock.sleep(500);
+        try {
+            main(() -> {
+                View root = menu.getWindow().getDecorView();
+                Button first = root.findViewWithTag("menu-option-0"), fourth = root.findViewWithTag("menu-option-3");
+                int[] top = new int[2], bottom = new int[2];
+                first.getLocationOnScreen(top); fourth.getLocationOnScreen(bottom);
+                assertEquals("Second row begins in the same column", top[0], bottom[0]);
+                android.view.ViewGroup lastRow = root.findViewWithTag("menu-row-1");
+                assertEquals(3, lastRow.getChildCount());
+                View empty = root.findViewWithTag("menu-empty-5");
+                assertNotNull(empty); assertFalse(empty.isFocusable()); assertFalse(empty.isClickable());
+                assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, empty.getImportantForAccessibility());
+                assertEquals("Idle icons have no background plate", 0, android.graphics.Color.alpha(backgroundPixel(fourth)));
+                assertTrue("Focused icon gets a light highlight", android.graphics.Color.red(backgroundPixel(first)) >= 190);
+                fourth.setSelected(true);
+                assertEquals("Selection alone must not create a focus plate", 0, android.graphics.Color.alpha(backgroundPixel(fourth)));
+            });
+            capture("darkflix-five-icon-grid.png");
+            key(KeyEvent.KEYCODE_DPAD_RIGHT); key(KeyEvent.KEYCODE_DPAD_RIGHT); focus("Retry");
+            key(KeyEvent.KEYCODE_DPAD_DOWN); focus("Close playback");
+            key(KeyEvent.KEYCODE_DPAD_RIGHT); focus("Close playback");
+            key(KeyEvent.KEYCODE_DPAD_LEFT); focus("Start from beginning");
+            key(KeyEvent.KEYCODE_DPAD_UP); focus("Return to web player");
+        } finally { main(() -> menu.dismissImmediately()); }
+    }
+    private int backgroundPixel(View view) {
+        android.graphics.drawable.Drawable background = view.getBackground();
+        android.graphics.Rect previous = new android.graphics.Rect(background.getBounds());
+        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            background.setBounds(0, 0, 32, 32); background.draw(new android.graphics.Canvas(bitmap));
+            return bitmap.getPixel(16, 16);
+        } finally { background.setBounds(previous); bitmap.recycle(); }
+    }
+    @Test public void responsiveIconGridKeepsFullTracksAndEmptySlotsInsideViewport() throws Exception {
+        main(() -> {
+            List<AppMenu.Action> items = new ArrayList<>();
+            for (String label : new String[]{"Return to player", "Change source", "Retry", "Start over", "Close"})
+                items.add(new AppMenu.Action(label, AppStyle.iconFor(label), actions::incrementAndGet));
+            menu = new AppMenu(rule.getActivity(), "Playback", null, items, 4); menu.show();
+        });
+        SystemClock.sleep(500);
+        try {
+            main(() -> {
+                View root = menu.getWindow().getDecorView();
+                android.view.ViewGroup first = root.findViewWithTag("menu-row-0");
+                int columns = first.getChildCount();
+                assertTrue(columns == 2 || columns == 3);
+                android.view.ViewGroup last = root.findViewWithTag("menu-row-" + 4 / columns);
+                assertEquals(columns, last.getChildCount());
+                int[] left = new int[2], lastLeft = new int[2];
+                first.getLocationOnScreen(left); last.getLocationOnScreen(lastLeft);
+                assertEquals(left[0], lastLeft[0]); assertEquals(first.getWidth(), last.getWidth());
+                assertEquals(root.getWidth() / 2f, left[0] + first.getWidth() / 2f, 2f);
+                assertTrue(left[0] >= 0 && left[0] + first.getWidth() <= root.getWidth());
+                View empty = root.findViewWithTag("menu-empty-5");
+                assertNotNull(empty); assertFalse(empty.isFocusable()); assertFalse(empty.isClickable());
+            });
+            capture("darkflix-icon-grid-responsive.png");
+            key(KeyEvent.KEYCODE_DPAD_RIGHT); focus("Close");
+            key(KeyEvent.KEYCODE_DPAD_CENTER); SystemClock.sleep(350);
+            assertEquals(1, actions.get());
         } finally { main(() -> menu.dismissImmediately()); }
     }
     @Test public void genreChoicesKeepIconsAndLabelsInsideViewportWhileScrolling() throws Exception {
